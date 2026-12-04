@@ -599,6 +599,7 @@ pub fn earcut(data: &[f64]) -> Vec<usize> {
         _ => return triangles,
     };
 
+    #[allow(unused_assignments)]
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (0.0, 0.0, 0.0, 0.0);
     let mut inv_size = 0.0;
     if data.len() > 80 * DIM {

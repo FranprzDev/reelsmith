@@ -17,4 +17,6 @@ pub mod rotate;
 #[cfg(test)]
 mod parity_tests;
 pub mod svg;
+pub mod topology;
+pub mod triangulate;
 pub mod svgpath;
