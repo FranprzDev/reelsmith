@@ -4,10 +4,10 @@
 //! Both SVGs are parsed once with usvg (text to paths, styles resolved, shapes to paths, absolute coordinates).
 //! Their filled paths are fitted into a shared canonical square and paired: equal path counts morph pairwise,
 //! one-to-many uses flubber's `separate`, many-to-one its `combine`. The path interpolation itself is computed by
-//! [flubber](https://github.com/veltman/flubber) (MIT, vendored in `crates/reelsmith/vendor/`, run inside the
-//! binary on an embedded QuickJS runtime, so there is nothing extra to install); fill colors lerp alongside in
-//! Rust. Every frame re-renders the interpolated paths with resvg and streams raw RGBA to `ffmpeg` on PATH as
-//! QuickTime Animation (`qtrle`) or ProRes 4444, both with alpha.
+//! [flubber](https://github.com/veltman/flubber) (MIT), ported to Rust in `crate::flubber` and verified
+//! bit-exact against the vendored JS on golden fixtures; fill colors lerp alongside. Every frame re-renders
+//! the interpolated paths with resvg and streams raw RGBA to `ffmpeg` on PATH as QuickTime Animation
+//! (`qtrle`) or ProRes 4444, both with alpha.
 use crate::animate::{self, AlphaCodec, Easing, Fps, Width};
 use crate::clips;
 use anyhow::{Context, Result, bail};
@@ -15,14 +15,11 @@ use datavid::ease;
 use promo::error::{ConfigError, MissingInput};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
-use rquickjs::{Context as JsContext, Runtime};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-
-const FLUBBER: &str = include_str!("../vendor/flubber.global.js");
 
 /// Side length of the canonical square both shape sets are fitted into before morphing.
 const CANVAS: f64 = 1000.0;
@@ -261,13 +258,6 @@ impl Pairing {
         }
     }
 
-    fn mode(self) -> &'static str {
-        match self {
-            Pairing::Pairs => "pairs",
-            Pairing::Separate => "separate",
-            Pairing::Combine => "combine",
-        }
-    }
 }
 
 /// The (from, to) fill+opacity of every interpolator, following the pairing.
@@ -280,73 +270,35 @@ fn color_pairs(p: Pairing, from: &[Shape], to: &[Shape]) -> Vec<(Shape, Shape)> 
     }
 }
 
-const INIT_JS: &str = r#"(function(){
-  try {
-    var opt = { maxSegmentLength: 2 };
-    var from = JSON.parse(globalThis.__from_json);
-    var to = JSON.parse(globalThis.__to_json);
-    var mode = globalThis.__mode;
-    var fs;
-    if (mode === "pairs") { fs = from.map(function(f, i){ return flubber.interpolate(f, to[i], opt); }); }
-    else if (mode === "separate") { fs = flubber.separate(from[0], to, opt); }
-    else { fs = flubber.combine(from, to[0], opt); }
-    globalThis.__interps = fs;
-    return JSON.stringify({ ok: fs.length });
-  } catch (e) {
-    return JSON.stringify({ err: String((e && e.message) || e) });
-  }
-})()"#;
-
-const FRAME_JS: &str = r#"(function(){
-  try {
-    return JSON.stringify({ ok: globalThis.__interps.map(function(f){ return f(globalThis.__t); }) });
-  } catch (e) {
-    return JSON.stringify({ err: String((e && e.message) || e) });
-  }
-})()"#;
-
-/// The morph engine: one QuickJS runtime holding the flubber interpolators.
+/// The morph engine: the Rust flubber port's interpolators, one per morphing path.
 struct Morph {
-    // drop order matters: the context must go before its runtime
-    ctx: JsContext,
-    #[allow(dead_code)] // kept to own the runtime the context lives on
-    rt: Runtime,
-    pairs: usize,
+    interps: Vec<crate::flubber::multiple::PieceInterpolator>,
 }
 
 impl Morph {
     fn new(from: &[Shape], to: &[Shape], pairing: Pairing) -> Result<Morph> {
-        let rt = Runtime::new().context("starting the embedded morph engine")?;
-        let ctx = JsContext::full(&rt).context("starting the embedded morph engine")?;
-        let from_json = serde_json::to_string(&from.iter().map(|s| &s.d).collect::<Vec<_>>())?;
-        let to_json = serde_json::to_string(&to.iter().map(|s| &s.d).collect::<Vec<_>>())?;
-        let pairs = ctx.with(|ctx| -> Result<usize> {
-            ctx.eval::<(), _>(FLUBBER).map_err(|e| anyhow::anyhow!("loading the embedded morph engine: {e}"))?;
-            let g = ctx.globals();
-            g.set("__from_json", from_json).map_err(|e| anyhow::anyhow!("passing the source shapes: {e}"))?;
-            g.set("__to_json", to_json).map_err(|e| anyhow::anyhow!("passing the target shapes: {e}"))?;
-            g.set("__mode", pairing.mode()).map_err(|e| anyhow::anyhow!("passing the pairing mode: {e}"))?;
-            let out: String = ctx.eval(INIT_JS).map_err(|e| anyhow::anyhow!("preparing the morph: {e}"))?;
-            let v: serde_json::Value = serde_json::from_str(&out).context("reading the morph engine's answer")?;
-            if let Some(err) = v["err"].as_str() {
-                bail!("the shapes cannot morph: {err}");
-            }
-            v["ok"].as_u64().map(|n| n as usize).context("reading the morph engine's answer")
-        })?;
-        Ok(Morph { ctx, rt, pairs })
+        let from_ds: Vec<String> = from.iter().map(|s| s.d.clone()).collect();
+        let to_ds: Vec<String> = to.iter().map(|s| s.d.clone()).collect();
+        let interps = match pairing {
+            Pairing::Pairs => from_ds
+                .iter()
+                .zip(to_ds.iter())
+                .map(|(f, t)| {
+                    crate::flubber::interpolate::interpolate(f, t, 2.0)
+                        .map(|inner| crate::flubber::multiple::PieceInterpolator::new(inner))
+                })
+                .collect::<Result<Vec<_>, _>>(),
+            Pairing::Separate => crate::flubber::multiple::separate(&from_ds[0], &to_ds, 2.0),
+            Pairing::Combine => crate::flubber::multiple::combine(&from_ds, &to_ds[0], 2.0),
+        }
+        .map_err(|e| cfg(format!("the shapes cannot morph: {e}")))?;
+        Ok(Morph { interps })
     }
 
     /// The interpolated path data of every pair at eased progress `t` (clamped 0..1).
     fn at(&self, t: f64) -> Result<Vec<String>> {
-        self.ctx.with(|ctx| -> Result<Vec<String>> {
-            ctx.globals().set("__t", ease::clamp(t)).map_err(|e| anyhow::anyhow!("passing the morph time: {e}"))?;
-            let out: String = ctx.eval(FRAME_JS).map_err(|e| anyhow::anyhow!("running the morph: {e}"))?;
-            let v: serde_json::Value = serde_json::from_str(&out).context("reading the morph engine's answer")?;
-            if let Some(err) = v["err"].as_str() {
-                bail!("the morph failed at t={t:.3}: {err}");
-            }
-            serde_json::from_value(v["ok"].clone()).context("reading the morph engine's answer")
-        })
+        let t = ease::clamp(t);
+        Ok(self.interps.iter().map(|p| p.at(t)).collect())
     }
 }
 
@@ -493,7 +445,7 @@ pub fn morph(a: &MorphSvgArgs) -> Result<MorphedSvg> {
         frames,
         duration_s: frames as f64 / fps as f64,
         codec: a.codec,
-        pairs: engine.pairs,
+        pairs: engine.interps.len(),
     })
 }
 
@@ -646,11 +598,39 @@ mod tests {
     }
 
     #[test]
+    #[ignore] // needs ffmpeg; run with: cargo test -p reelsmith morph_end_to_end_smoke -- --ignored
+    fn morph_end_to_end_smoke() {
+        let dir = std::env::temp_dir().join("morph-e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let from_svg = dir.join("from.svg");
+        let to_svg = dir.join("to.svg");
+        std::fs::write(&from_svg, r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path d="M 20 20 L 180 20 L 180 180 L 20 180 Z" fill="#3366ff"/></svg>"##).unwrap();
+        std::fs::write(&to_svg, r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path d="M 100 20 L 180 100 L 100 180 L 20 100 Z" fill="#ff6633"/></svg>"##).unwrap();
+        let out = morph(&MorphSvgArgs {
+            from_svg,
+            to_svg,
+            duration_s: 0.2,
+            fps: animate::Fps::F30,
+            width: animate::Width::W540,
+            hold_s: Some(0.1),
+            morph_back_s: None,
+            easing: animate::Easing::EaseOut,
+            codec: animate::AlphaCodec::Qtrle,
+            output: dir.join("out.mov"),
+        })
+        .unwrap();
+        assert_eq!(out.pairs, 1);
+        assert!(out.frames >= 8);
+        assert!(out.output.is_file() && std::fs::metadata(&out.output).unwrap().len() > 0);
+        assert!(out.preview_png.is_file());
+    }
+
+    #[test]
     fn flubber_interpolates_in_process() {
         let from = vec![Shape { d: "M 100 100 L 900 100 L 900 900 L 100 900 Z".into(), fill: [0.0, 0.0, 0.0], opacity: 1.0 }];
         let to = vec![Shape { d: "M 500 100 L 900 500 L 500 900 L 100 500 Z".into(), fill: [0.0, 0.0, 0.0], opacity: 1.0 }];
         let m = Morph::new(&from, &to, Pairing::Pairs).unwrap();
-        assert_eq!(m.pairs, 1);
+        assert_eq!(m.interps.len(), 1);
         let mid = &m.at(0.5).unwrap()[0];
         assert!(mid.starts_with('M') && mid.len() > 10);
         let ends = m.at(1.0).unwrap();

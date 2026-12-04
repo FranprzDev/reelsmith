@@ -2,7 +2,7 @@
 //! output strings on the golden fixtures (generated with node from
 //! crates/reelsmith/vendor/flubber.global.js).
 
-use super::interpolate;
+use super::{interpolate, multiple};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -41,3 +41,20 @@ fn parity_pairs() {
     }
 }
 
+#[test]
+fn parity_separate_combine() {
+    for case in goldens().cases {
+        let pieces = match case.mode.as_str() {
+            "separate" => multiple::separate(&case.from[0], &case.to, 2.0).unwrap(),
+            "combine" => multiple::combine(&case.from, &case.to[0], 2.0).unwrap(),
+            _ => continue,
+        };
+        for (ti, t) in T.iter().enumerate() {
+            for (i, p) in pieces.iter().enumerate() {
+                let got = p.at(*t);
+                let want = &case.frames[ti][i];
+                assert_eq!(&got, want, "mode={} case0={} t={} piece={}", case.mode, case.from[0], t, i);
+            }
+        }
+    }
+}

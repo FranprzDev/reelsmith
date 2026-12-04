@@ -10,6 +10,7 @@ pub mod earcut;
 pub mod fdlibm;
 pub mod interpolate;
 pub mod math;
+pub mod multiple;
 pub mod normalize;
 pub mod order;
 pub mod pathprops;

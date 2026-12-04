@@ -20,3 +20,4 @@ pub fn cut(ring: &[[f64; 2]]) -> Vec<[[usize; 2]; 3]> {
     }
     triangles
 }
+
