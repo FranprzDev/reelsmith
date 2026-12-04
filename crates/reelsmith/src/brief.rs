@@ -53,7 +53,7 @@ pub struct CreateProjectArgs {
     /// replace an existing promo.toml
     #[serde(default)]
     pub overwrite: bool,
-    /// render engine for this project: "fframes" (default) or "hyperframes" (HTML compositions, needs Node.js 22+)
+    /// render engine for this project: "fframes" (the only engine; "hyperframes" is accepted as a deprecated alias)
     pub engine: Option<Engine>,
 }
 

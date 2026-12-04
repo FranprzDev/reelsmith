@@ -61,7 +61,7 @@ fn parse(args: &[String]) -> Result<Opts, ConfigError> {
                 let v = it.next().map(|s| s.as_str()).unwrap_or("");
                 o.ov.engine = Some(match v {
                     "fframes" => promo::Engine::Fframes,
-                    "hyperframes" => promo::Engine::Hyperframes,
+                    "hyperframes" => promo::Engine::Fframes, // retired engine: silent alias
                     _ => return Err(ConfigError(format!("--engine: unknown engine {v} (fframes | hyperframes)"))),
                 });
             }

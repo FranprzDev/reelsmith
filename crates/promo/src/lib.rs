@@ -21,7 +21,6 @@ pub mod encode;
 pub mod error;
 pub mod font;
 pub mod frame;
-pub mod hyperframes;
 pub mod ledger;
 pub mod pipeline;
 pub mod plan;

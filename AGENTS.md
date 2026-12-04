@@ -15,7 +15,7 @@ checklists) before making a video or changing the pipeline.
 | Path | What |
 |---|---|
 | `crates/reelsmith` | MCP server: tools, briefs, render jobs, sample library, `animate_svg`, `draw_diagram`, `stylize_clip`, agent memory (`memory_load` / `memory_offload` / `memory_guide`) |
-| `crates/promo` | template library + `promo` CLI: config, plan, plates, audio, render (fframes or HyperFrames), encode, QA, preview gate, ledger, telemetry |
+| `crates/promo` | template library + `promo` CLI: config, plan, plates, audio, render (fframes), encode, QA, preview gate, ledger, telemetry |
 | `crates/datavid` | media layer: SVG helpers, easing, procedural audio + EBU R128 mastering, ffmpeg/ffprobe helpers, QA |
 | `docs/` | `PROMO_VIDEOS.md` (config reference), `MOTION_DIRECTION.md`, `PROMO_COPY_DESIGN.md`, `EVALUATION.md`, `LESSONS.md`, `MEMORY.md` (agent memory), `TEARDOWN.md`, `ANATOMY.md`, `TESSERACT.md` |
 | `PERFORMANCE.md`, `DEMO.md` | measured timings and GPU setup; a 3-minute MCP demo script |
@@ -79,9 +79,8 @@ job is running. The usual tool order: `system_info` → `list_clips` (or `make_s
 
 ## Engines and assets
 
-- `fframes` (default): clip-based promos. HyperFrames (`[render] engine = "hyperframes"` or the `engine` argument):
-  HTML/CSS/GSAP compositions rendered frame by frame; needs Node.js 22+ with `npx`, and does not support alpha motion
-  overlays yet.
+- `fframes` is the only render engine: clip-based promos. `engine = "hyperframes"` (the retired HTML/CSS/GSAP
+  engine) is accepted as a silent alias of fframes.
 - Overlays: `animate_svg` (SVG → alpha `.mov`), `draw_diagram` (Mermaid → self-drawing `.mov`), `stylize_clip` (ASCII /
   dither clips). Put results in the project's motion (or clips) folder and reference them by `asset_name`.
 - Technical illustrations: read `.agents/skills/teardown/SKILL.md` and its linked references; the handoff is in

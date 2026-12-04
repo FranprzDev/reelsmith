@@ -74,9 +74,10 @@ impl Res {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
+    /// `hyperframes` is a retired HTML/JS engine; accepted as a silent alias of fframes.
     #[default]
+    #[serde(alias = "hyperframes")]
     Fframes,
-    Hyperframes,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -836,5 +837,21 @@ impl PromoFile {
         let mut v: toml::Value = toml::from_str(s).map_err(|e| ConfigError(format!("parsing config: {e}")))?;
         absolutize(&mut v, dir);
         v.try_into::<PromoFile>().map_err(|e| ConfigError(format!("config: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_hyperframes_is_a_silent_alias_of_fframes() {
+        let cfg: RenderCfg = toml::from_str(r#"engine = "hyperframes""#).unwrap();
+        assert_eq!(cfg.engine, Engine::Fframes);
+        let cfg: RenderCfg = toml::from_str(r#"engine = "fframes""#).unwrap();
+        assert_eq!(cfg.engine, Engine::Fframes);
+        let cfg: RenderCfg = toml::from_str("").unwrap();
+        assert_eq!(cfg.engine, Engine::Fframes);
+        assert!(toml::from_str::<RenderCfg>(r#"engine = "bogus""#).is_err());
     }
 }
