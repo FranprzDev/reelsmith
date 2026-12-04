@@ -330,7 +330,7 @@ pub fn to_string(segments: &[Seg]) -> String {
     let mut prev_cmd = '\0';
     for segment in segments {
         let cmd = segment.cmd;
-        let mut cmd_skipped = false;
+        let mut cmd_skipped;
         if cmd != prev_cmd || cmd == 'm' || cmd == 'M' {
             if cmd == 'm' && prev_cmd == 'z' {
                 result.push(' ');

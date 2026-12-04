@@ -2,31 +2,68 @@
 //! point-at-length over an SVG path string. Includes its quirks for parity.
 
 #[derive(Debug, Clone)]
-struct PSeg {
-    cmd: char,
-    args: Vec<f64>,
+pub struct PSeg {
+    pub cmd: char,
+    pub args: Vec<f64>,
 }
 
-/// parse.js: split on command letters, extract numbers with its regex.
-fn parse(string: &str) -> Vec<PSeg> {
+/// parse.js: split on command letters, chunk args into segments per command
+/// (with the overloaded moveTo rule), numbers via its regex.
+pub fn parse(string: &str) -> Vec<PSeg> {
     let chars: Vec<char> = string.chars().collect();
-    let mut segments = Vec::new();
-    let mut i = 0;
     let n = chars.len();
+    let mut data = Vec::new();
+    let mut i = 0;
     while i < n {
         let c = chars[i];
-        if is_cmd(c) {
-            let mut j = i + 1;
-            while j < n && !is_cmd(chars[j]) {
-                j += 1;
-            }
-            segments.push(PSeg { cmd: c, args: parse_values(&chars[i + 1..j]) });
-            i = j;
-        } else {
+        if !is_cmd(c) {
             i += 1;
+            continue;
         }
+        let mut j = i + 1;
+        while j < n && !is_cmd(chars[j]) {
+            j += 1;
+        }
+        let mut args = parse_values(&chars[i + 1..j]);
+        let mut cmd = c;
+        let mut ty = c.to_ascii_lowercase();
+        if ty == 'm' && args.len() > 2 {
+            let first: Vec<f64> = args.drain(..2).collect();
+            data.push(PSeg { cmd, args: first });
+            ty = 'l';
+            cmd = if cmd == 'm' { 'l' } else { 'L' };
+        }
+        let need = args_per_command(ty);
+        loop {
+            if args.len() == need {
+                data.push(PSeg { cmd, args });
+                break;
+            }
+            if args.len() < need {
+                // parse.js throws 'malformed path data'; flubber surfaces it as an error.
+                // We keep the partial segment out and stop, matching an exception path
+                // only for inputs svgpath.toString would never produce.
+                break;
+            }
+            let chunk: Vec<f64> = args.drain(..need).collect();
+            data.push(PSeg { cmd, args: chunk });
+        }
+        i = j;
     }
-    segments
+    data
+}
+
+fn args_per_command(ty: char) -> usize {
+    match ty {
+        'a' => 7,
+        'c' => 6,
+        'h' => 1,
+        'l' | 'm' => 2,
+        'q' | 's' => 4,
+        't' => 2,
+        'v' => 1,
+        _ => 0,
+    }
 }
 
 fn is_cmd(c: char) -> bool {
@@ -39,53 +76,48 @@ fn parse_values(args: &[char]) -> Vec<f64> {
     let n = args.len();
     let mut i = 0;
     while i < n {
-        let c = args[i];
-        if c == '-' || c.is_ascii_digit() || c == '.' {
-            let start = i;
-            if c == '-' {
-                i += 1;
-            }
-            while i < n && args[i].is_ascii_digit() {
-                i += 1;
-            }
-            if i < n && args[i] == '.' {
-                i += 1;
-            }
-            let frac_start = i;
-            while i < n && args[i].is_ascii_digit() {
-                i += 1;
-            }
-            // regex requires at least one digit after optional dot
-            if i == frac_start {
-                // no digits after '.' — '.' is not part of the match; backtrack
-                let s: String = args[start..i - 1].iter().collect();
-                if !s.is_empty() && s != "-" {
-                    out.push(s.parse::<f64>().unwrap_or(f64::NAN));
-                }
-                i -= 1;
-                continue;
-            }
-            if i < n && (args[i] == 'e' || args[i] == 'E') {
-                let e_start = i;
-                let mut k = i + 1;
-                if k < n && (args[k] == '-' || args[k] == '+') {
-                    k += 1;
-                }
-                let d_start = k;
-                while k < n && args[k].is_ascii_digit() {
-                    k += 1;
-                }
-                if k > d_start {
-                    i = k;
-                } else {
-                    i = e_start;
-                }
-            }
-            let s: String = args[start..i].iter().collect();
-            out.push(s.parse::<f64>().unwrap_or(f64::NAN));
-        } else {
+        let start = i;
+        // optional '-'
+        if i < n && args[i] == '-' {
             i += 1;
         }
+        // [0-9]*
+        let int_start = i;
+        while i < n && args[i].is_ascii_digit() {
+            i += 1;
+        }
+        let int_len = i - int_start;
+        // \.?[0-9]+ — dot only consumed when a digit follows
+        let mut frac_len = 0;
+        if i + 1 < n && args[i] == '.' && args[i + 1].is_ascii_digit() {
+            i += 1;
+            let fs = i;
+            while i < n && args[i].is_ascii_digit() {
+                i += 1;
+            }
+            frac_len = i - fs;
+        }
+        if int_len == 0 && frac_len == 0 {
+            // no match at this position (regex engine would advance)
+            i = start + 1;
+            continue;
+        }
+        // (?:e[-+]?\d+)?
+        if i < n && (args[i] == 'e' || args[i] == 'E') {
+            let mut k = i + 1;
+            if k < n && (args[k] == '-' || args[k] == '+') {
+                k += 1;
+            }
+            let ds = k;
+            while k < n && args[k].is_ascii_digit() {
+                k += 1;
+            }
+            if k > ds {
+                i = k;
+            }
+        }
+        let text: String = args[start..i].iter().collect();
+        out.push(text.parse::<f64>().unwrap_or(f64::NAN));
     }
     out
 }
@@ -127,21 +159,19 @@ struct Bezier {
 }
 
 // Gauss-Legendre abscissae and weights for n=20 (from bezier.js).
-const GAUSS_T: [f64; 24] = [
-    -0.06405689286260563, 0.06405689286260563, -0.1911188674736163, 0.1911188674736163,
-    -0.3150426796961634, 0.3150426796961634, -0.4337935076260451, 0.4337935076260451,
-    -0.5454214713888396, 0.5454214713888396, -0.6480936519369755, 0.6480936519369755,
-    -0.7401241915785544, 0.7401241915785544, -0.8200019859739029, 0.8200019859739029,
-    -0.8864155270044011, 0.8864155270044011, -0.9382745520027328, 0.9382745520027328,
-    -0.9747285559713095, 0.9747285559713095, -0.9951872199970213, 0.9951872199970213,
+const GAUSS_T: [f64; 20] = [
+    -0.07652652113349734, 0.07652652113349734, -0.22778585114164507, 0.22778585114164507,
+    -0.37370608871541955, 0.37370608871541955, -0.5108670019508271, 0.5108670019508271,
+    -0.636053680726515, 0.636053680726515, -0.7463319064601508, 0.7463319064601508,
+    -0.8391169718222188, 0.8391169718222188, -0.912234428251326, 0.912234428251326,
+    -0.9639719272779138, 0.9639719272779138, -0.9931285991850949, 0.9931285991850949,
 ];
-const GAUSS_C: [f64; 24] = [
-    0.12793819534675216, 0.12793819534675216, 0.1258374563468283, 0.1258374563468283,
-    0.12167047292780339, 0.12167047292780339, 0.1155056680537256, 0.1155056680537256,
-    0.10744427011596563, 0.10744427011596563, 0.09761865210411388, 0.09761865210411388,
-    0.08619016153195327, 0.08619016153195327, 0.0733464814110803, 0.0733464814110803,
-    0.05929858491543678, 0.05929858491543678, 0.044277438817419806, 0.044277438817419806,
-    0.028531388628933663, 0.028531388628933663, 0.0123412297999872, 0.0123412297999872,
+const GAUSS_C: [f64; 20] = [
+    0.15275338713072584, 0.15275338713072584, 0.14917298647260374, 0.14917298647260374,
+    0.14209610931838204, 0.14209610931838204, 0.13168863844917664, 0.13168863844917664,
+    0.11819453196151841, 0.11819453196151841, 0.10193011981724044, 0.10193011981724044,
+    0.08327674157670475, 0.08327674157670475, 0.06267204833410907, 0.06267204833410907,
+    0.04060142980038694, 0.04060142980038694, 0.017614007139152118, 0.017614007139152118,
 ];
 
 impl Bezier {
@@ -181,10 +211,11 @@ fn quadratic_point(xs: &[f64], ys: &[f64], t: f64) -> (f64, f64) {
 }
 
 fn cubic_point(xs: &[f64], ys: &[f64], t: f64) -> (f64, f64) {
-    let x = (1.0 - t).powi(3) * xs[0] + 3.0 * (1.0 - t).powi(2) * t * xs[1]
-        + 3.0 * (1.0 - t) * t * t * xs[2] + t.powi(3) * xs[3];
-    let y = (1.0 - t).powi(3) * ys[0] + 3.0 * (1.0 - t).powi(2) * t * ys[1]
-        + 3.0 * (1.0 - t) * t * t * ys[2] + t.powi(3) * ys[3];
+    // JS bezier.js cubicPoint: exact evaluation order for bit parity.
+    let x = (1.0 - t) * (1.0 - t) * (1.0 - t) * xs[0] + 3.0 * (1.0 - t) * (1.0 - t) * t * xs[1]
+        + 3.0 * (1.0 - t) * t * t * xs[2] + t * t * t * xs[3];
+    let y = (1.0 - t) * (1.0 - t) * (1.0 - t) * ys[0] + 3.0 * (1.0 - t) * (1.0 - t) * t * ys[1]
+        + 3.0 * (1.0 - t) * t * t * ys[2] + t * t * t * ys[3];
     (x, y)
 }
 
@@ -208,13 +239,13 @@ fn quadratic_arc_length(xs: &[f64; 4], ys: &[f64; 4], t: f64) -> f64 {
 
     (big_a.sqrt() / 2.0)
         * (u * (u * u + k).sqrt() - b * (b * b + k).sqrt()
-            + k * ((u + (u * u + k).sqrt()) / (b + (b * b + k).sqrt())).abs().ln())
+            + k * super::fdlibm::log(((u + (u * u + k).sqrt()) / (b + (b * b + k).sqrt())).abs()))
 }
 
 fn cubic_arc_length(xs: &[f64; 4], ys: &[f64; 4], t: f64) -> f64 {
     let z = t / 2.0;
     let mut sum = 0.0;
-    for i in 0..24 {
+    for i in 0..20 {
         let corrected_t = z * GAUSS_T[i] + z;
         sum += GAUSS_C[i] * b_speed(xs, ys, corrected_t);
     }

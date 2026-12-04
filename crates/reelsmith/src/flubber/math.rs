@@ -41,9 +41,16 @@ pub fn polygon_length(ring: &[Point]) -> f64 {
     if n < 2 {
         return 0.0;
     }
+    // d3-polygon polygonLength: starts from the closing edge (last -> first),
+    // then edges 0->1, 1->2, ... in that order (summation order matters for parity).
     let mut sum = 0.0;
+    let mut a = ring[n - 1];
     for i in 0..n {
-        sum += distance(ring[i], ring[(i + 1) % n]);
+        let b = ring[i];
+        let xa = a[0] - b[0];
+        let ya = a[1] - b[1];
+        sum += (xa * xa + ya * ya).sqrt();
+        a = b;
     }
     sum
 }

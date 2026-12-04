@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod add;
+pub mod fdlibm;
 pub mod interpolate;
 pub mod math;
 pub mod normalize;
