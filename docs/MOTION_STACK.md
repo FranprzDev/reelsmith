@@ -10,13 +10,13 @@ applicable, with the reason.
 - **Flubber** (shape morphing) - the `morph_svg` MCP tool: morphs every filled path of one SVG into the
   matching paths of another (pairwise, or one-to-many / many-to-one via flubber's `separate` / `combine`),
   lerping fill colors alongside, and renders an alpha `.mov` overlay with the same contract as
-  `animate_svg`. flubber is vendored (MIT) and runs on the embedded QuickJS runtime, like Pele.
+  `animate_svg`. flubber 0.4.2 is ported to native Rust in `crates/reelsmith/src/flubber/` (bit-exact
+  against the vendored JS on golden fixtures); the vendored JS stays only to regenerate the goldens.
 
 ## Already covered by the harness
 
 - **FFmpeg** - the core encoder/decoder under every render.
-- **Anime.js** (timelines and easing) - the fframes plan eases every move in Rust (`datavid::ease`), and
-  the HyperFrames engine builds its composition on GSAP timelines.
+- **Anime.js** (timelines and easing) - the fframes plan eases every move in Rust (`datavid::ease`).
 - **twigl** (shader loops) - `stylize_clip` rebuilds footage in Rust (ASCII, ordered dither); procedural
   visuals ship in `make_sample_clips`.
 - **Pedalboard** (reverb, compression, audio effects) - `datavid::audio` does this in Rust: convolution
@@ -25,8 +25,10 @@ applicable, with the reason.
 
 ## Not applicable (and why)
 
-- **Remotion** - a third render engine on top of fframes + HyperFrames adds no capability; it duplicates
-  HyperFrames' HTML/JS composition model.
+- **HyperFrames** - was the HTML/CSS/GSAP composition engine; retired (Node.js dependency, no capability
+  over fframes). `engine = "hyperframes"` remains a silent alias of fframes.
+- **Remotion** - a render engine on top of fframes adds no capability; it duplicates the retired
+  HyperFrames HTML/JS composition model.
 - **Three.js / PlayCanvas / cannon-es / Effekseer** - need a real-time WebGL/WebGPU scene runtime in the
   render path, which the harness does not have (the `/teardown` skill covers technical 3D illustration as
   SVG overlays). Worth revisiting only if a WebGL scene engine ever joins the engines.

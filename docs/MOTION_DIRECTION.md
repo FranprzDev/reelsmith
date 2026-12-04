@@ -17,10 +17,6 @@ No new tool is needed.
    viewer watches the idea being built.
 5. **Texture with restraint.** Use `stylize_clip` (ASCII or dither) for one transition beat or one section,
    not the whole video.
-6. **Every frame is a function of time.** The HyperFrames engine (`engine = "hyperframes"`) suits scenes
-   where each frame is computed from the timeline: HTML/CSS/JS motion rendered frame by frame and
-   assembled with FFmpeg, the same approach as the code-driven prompts in the gallery. Keep `fframes` for
-   clip-based promos.
 
 ## Writing the brief
 
