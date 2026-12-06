@@ -18,7 +18,7 @@ fn recipes() -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "badge.mov",
             [
-                vec!["-f", "lavfi", "-i", "color=c=black@0.0:s=640x220:r=30:d=2,format=rgba,drawbox=x=10:y=10:w=620:h=200:color=0xffd166@1:t=fill,drawbox=x=40:y=40:w=560:h=140:color=0x1b1b3a@1:t=fill,fade=t=in:st=0:d=0.3:alpha=1"],
+                vec!["-f", "lavfi", "-i", "color=c=black@0.0:s=640x220:r=30:d=2,format=rgba,drawbox=x=10:y=10:w=620:h=200:color=0xffd166@1:t=fill:replace=1,drawbox=x=40:y=40:w=560:h=140:color=0x1b1b3a@1:t=fill:replace=1,fade=t=in:st=0:d=0.3:alpha=1"],
                 motion_audio.to_vec(),
                 motion.to_vec(),
             ]
@@ -27,7 +27,7 @@ fn recipes() -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "cta.mov",
             [
-                vec!["-f", "lavfi", "-i", "color=c=black@0.0:s=1080x1920:r=30:d=4,format=rgba,drawbox=x=140:y=1420:w=800:h=180:color=0xffd166@1:t=fill,drawbox=x=170:y=1450:w=740:h=120:color=0x1b1b3a@1:t=fill,fade=t=in:st=0:d=0.4:alpha=1"],
+                vec!["-f", "lavfi", "-i", "color=c=black@0.0:s=1080x1920:r=30:d=4,format=rgba,drawbox=x=140:y=1420:w=800:h=180:color=0xffd166@1:t=fill:replace=1,drawbox=x=170:y=1450:w=740:h=120:color=0x1b1b3a@1:t=fill:replace=1,fade=t=in:st=0:d=0.4:alpha=1"],
                 motion_audio.to_vec(),
                 motion.to_vec(),
             ]
