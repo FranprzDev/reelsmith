@@ -13,6 +13,21 @@ use std::path::Path;
 
 pub const SR: usize = 48000;
 
+/// The bed asks for the same few pluck notes over and over (the arpeggio cycles three, the bass follows the
+/// progression), and a pluck is a pure function of its four numbers, so each distinct note is synthesised once.
+/// Voices that draw from the rng (snare, hat, pad) cannot be cached without changing every later draw.
+#[derive(Default)]
+struct Plucks {
+    map: std::collections::HashMap<(u64, u64, u64, u64), Vec<f64>>,
+}
+
+impl Plucks {
+    fn get(&mut self, sc: &Score, m: f64, dur: f64, dec: f64, amp: f64) -> &[f64] {
+        let key = (m.to_bits(), dur.to_bits(), dec.to_bits(), amp.to_bits());
+        self.map.entry(key).or_insert_with(|| pluck(sc, m, dur, dec, amp))
+    }
+}
+
 /// a bright saw-ish pluck: the note plus three decaying harmonics, summed in one pass over the buffer.
 /// It used to build four separate signals and add them; the bed has hundreds of notes, so that was hundreds of
 /// allocations. Same arithmetic, same order: the first term seeds the sum and the harmonics follow.
@@ -41,6 +56,7 @@ fn pluck(sc: &Score, m: f64, dur: f64, dec: f64, amp: f64) -> Vec<f64> {
 /// The procedural bed: a soft pulse under the hook, then four-on-the-floor kick, snare, hats, off-beat bass, an
 /// arpeggio and a pad on the chord progression from `drop` to `outro`; the arpeggio and pad ring on two more bars.
 fn procedural_bed(sc: &mut Score, p: &Plan) {
+    let mut plucks = Plucks::default();
     let m = &p.music;
     let total = p.seconds;
     let beat = 60.0 / m.bpm.unwrap_or(128.0);
@@ -71,7 +87,7 @@ fn procedural_bed(sc: &mut Score, p: &Plan) {
             }
             if b16 % 2 == 0 && b16 % 4 != 0 {
                 // off-beat bass (the kick owns the down-beat)
-                let bs = pluck(sc, root, beat * 0.5, 7.0, 0.55);
+                let bs = plucks.get(sc, root, beat * 0.5, 7.0, 0.55);
                 let bs = dsp::filt(&bs, 2, dsp::Kind::Low(900.0), sc.sr);
                 sc.add(t, &bs, 0.9, 0.0, 0.0);
             }
@@ -82,7 +98,7 @@ fn procedural_bed(sc: &mut Score, p: &Plan) {
         if t < outro + bar * 2.0 && b16 % 2 == 0 {
             let mm = triad[arp[(step / 2) % 8]] + 12.0;
             let g = if groove { 0.16 } else { 0.11 };
-            let pl = pluck(sc, mm, beat * 0.9, 9.0, 1.0);
+            let pl = plucks.get(sc, mm, beat * 0.9, 9.0, 1.0);
             sc.add(t, &pl, g, if (step / 2) % 2 == 0 { -0.35 } else { 0.35 }, 0.45);
         }
         if b16 == 0 {
@@ -96,6 +112,7 @@ fn procedural_bed(sc: &mut Score, p: &Plan) {
 
 /// Directed procedural bed: mood-specific harmony, timbre and rhythm, with a smoothed per-scene energy envelope.
 fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicEnergy]) {
+    let mut plucks = Plucks::default();
     let m = &p.music;
     let total = p.seconds;
     let bpm = m.bpm.unwrap_or(mood.default_bpm());
@@ -144,7 +161,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
                         sc.add(t, &h, if b16 % 4 == 2 { 0.5 } else { 0.25 } * (0.6 + 0.4 * e), 0.25, 0.1);
                     }
                     if b16 % 2 == 0 && b16 % 4 != 0 && e > 0.35 {
-                        let bs = pluck(sc, root, beat * 0.5, 7.0, 0.55);
+                        let bs = plucks.get(sc, root, beat * 0.5, 7.0, 0.55);
                         let bs = dsp::filt(&bs, 2, dsp::Kind::Low(900.0), sc.sr);
                         sc.add(t, &bs, 0.9 * eg, 0.0, 0.0);
                     }
@@ -156,7 +173,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
                     let arp_notes = [0usize, 1, 2, 1, 2, 0, 1, 2];
                     let mm = triad[arp_notes[(step / 2) % 8]] + 12.0;
                     let g = if groove { 0.16 } else { 0.11 };
-                    let pl = pluck(sc, mm, beat * 0.9, 9.0, 1.0);
+                    let pl = plucks.get(sc, mm, beat * 0.9, 9.0, 1.0);
                     sc.add(t, &pl, g * (0.7 + 0.5 * e), if (step / 2) % 2 == 0 { -0.35 } else { 0.35 }, 0.45);
                 }
                 if b16 == 0 {
@@ -167,7 +184,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
             MusicDirection::Calm => {
                 if groove {
                     if b16 % 4 == 0 && e > 0.3 {
-                        let bs = pluck(sc, root, beat * 0.8, 5.0, 0.4);
+                        let bs = plucks.get(sc, root, beat * 0.8, 5.0, 0.4);
                         let bs = dsp::filt(&bs, 2, dsp::Kind::Low(600.0), sc.sr);
                         sc.add(t, &bs, 0.5 * eg, 0.0, 0.2);
                     }
@@ -181,7 +198,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
                 }
                 if t < outro + bar * 2.0 && b16 % 2 == 0 && e > 0.2 {
                     let mm = triad[(step / 2) % 3];
-                    let pl = pluck(sc, mm + 12.0, beat * 1.2, 6.0, 0.7);
+                    let pl = plucks.get(sc, mm + 12.0, beat * 1.2, 6.0, 0.7);
                     sc.add(t, &pl, 0.09 * (0.6 + 0.5 * e), if (step / 2) % 2 == 0 { -0.25 } else { 0.25 }, 0.35);
                 }
                 if b16 == 0 {
@@ -203,7 +220,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
                         sc.add(t, &h, 0.3 * (0.5 + 0.5 * e), 0.1, 0.1);
                     }
                     if b16 % 4 == 0 {
-                        let bs = pluck(sc, root, beat * 0.9, 4.0, 0.6);
+                        let bs = plucks.get(sc, root, beat * 0.9, 4.0, 0.6);
                         let bs = dsp::filt(&bs, 2, dsp::Kind::Low(400.0), sc.sr);
                         sc.add(t, &bs, 0.7 * eg, 0.0, 0.0);
                     }
@@ -216,7 +233,7 @@ fn directed_bed(sc: &mut Score, p: &Plan, mood: MusicDirection, energy: &[MusicE
                 }
                 if t < outro + bar * 2.0 && e > 0.25 {
                     let mm = triad[0] + if step % 2 == 0 { 1.0 } else { -1.0 };
-                    let pl = pluck(sc, mm + 6.0, beat * 0.4, 12.0, 0.5);
+                    let pl = plucks.get(sc, mm + 6.0, beat * 0.4, 12.0, 0.5);
                     sc.add(t, &pl, 0.07 * (0.5 + 0.6 * e), if step % 2 == 0 { -0.4 } else { 0.4 }, 0.4);
                 }
                 if b16 == 0 {
