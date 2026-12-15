@@ -13,14 +13,29 @@ use std::path::Path;
 
 pub const SR: usize = 48000;
 
-/// a bright saw-ish pluck: a few decaying harmonics
+/// a bright saw-ish pluck: the note plus three decaying harmonics, summed in one pass over the buffer.
+/// It used to build four separate signals and add them; the bed has hundreds of notes, so that was hundreds of
+/// allocations. Same arithmetic, same order: the first term seeds the sum and the harmonics follow.
 fn pluck(sc: &Score, m: f64, dur: f64, dec: f64, amp: f64) -> Vec<f64> {
-    let mut s = synth::ping(sc, m, dur, dec, amp);
-    for (h, g) in [(12.0, 0.45), (19.02, 0.18), (24.0, 0.12)] {
-        let p = synth::ping(sc, m + h, dur, dec * 1.6, amp * g);
-        s.iter_mut().zip(p).for_each(|(a, b)| *a += b);
-    }
-    s
+    let n = (dur * sc.sr) as usize;
+    let w = |h: f64| 2.0 * std::f64::consts::PI * datavid::audio::hz(m + h);
+    let terms: [(f64, f64, f64); 4] = [
+        (w(0.0), dec, amp),
+        (w(12.0), dec * 1.6, amp * 0.45),
+        (w(19.02), dec * 1.6, amp * 0.18),
+        (w(24.0), dec * 1.6, amp * 0.12),
+    ];
+    let (w0, d0, a0) = terms[0];
+    (0..n)
+        .map(|i| {
+            let x = i as f64 / sc.sr;
+            let mut acc = (w0 * x).sin() * (-x * d0).exp() * a0;
+            for &(wf, df, af) in &terms[1..] {
+                acc += (wf * x).sin() * (-x * df).exp() * af;
+            }
+            acc
+        })
+        .collect()
 }
 
 /// The procedural bed: a soft pulse under the hook, then four-on-the-floor kick, snare, hats, off-beat bass, an
