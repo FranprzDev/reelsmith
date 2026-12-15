@@ -3,6 +3,7 @@ use crate::animate::{self, AnimateSvgArgs, AnimatedSvg};
 use crate::brief::{self, BriefWritten, CreateProjectArgs, ProjectCreated, WriteBriefArgs};
 use crate::clips::{self, ClipInfo, ClipList};
 use crate::diagram::{self, DrawDiagramArgs, DrawnDiagram};
+use crate::flat360::{self, Flatten360Args, FlattenedClip};
 use crate::jobs::{JobStatus, Jobs};
 use crate::memory::{self, GuideSaved, LessonSaved, MemoryGuideArgs, MemoryLoad, MemoryLoadArgs, MemoryOffloadArgs};
 use crate::morph::{self, MorphSvgArgs, MorphedSvg};
@@ -33,6 +34,8 @@ text: use the user's own wording. To open or close an ad with a logo, animate_sv
 write it into the project's motion folder and use its asset_name as a beat overlay (intro) or as end_card.asset. \
 draw_diagram does the same straight from Mermaid diagram text (flowchart, sequence, state, gantt, pie, ...), \
 rendered by the embedded Pele engine and drawn stroke by stroke with the default draw_on animation. \
+flatten_360 turns 360 footage (equirectangular, 2:1) into a normal 16:9 clip that keeps a moving subject in \
+frame: run it first when the source comes from a 360 camera, then use its output as a beat clip. \
 To transform one shape into another (a logo reveal, an icon transition), morph_svg morphs every filled path of one \
 SVG into another SVG's shapes and returns the same kind of alpha .mov. \
 Persistent memory: call memory_load on the project folder before write_brief so the lessons of earlier videos and \
@@ -199,6 +202,11 @@ impl Reelsmith {
     #[tool(description = "Draw a Mermaid diagram as a self-drawing motion graphic: renders the source to SVG with the embedded Pele engine (every Mermaid 12.1 type: flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt, pie, mindmap, timeline, sankey-beta and more) and animates it like animate_svg (default draw_on: strokes draw themselves, then fills fade in; theme light or dark). Returns the alpha .mov, the resolved SVG written next to it, a PNG preview, the detected diagram type and legibility metadata: the smallest text in the .mov and the overlay width needed for 24-px text in a 1080-wide frame, with a warning when the layout cannot stay readable (follow it - e.g. `direction TB` instead of LR - before placing the overlay; diagrams default to a tighter 4% canvas margin, set margin_frac to override). Save the .mov in the project's motion folder and use asset_name as a beat overlay or end_card.asset.")]
     async fn draw_diagram(&self, Parameters(a): Parameters<DrawDiagramArgs>) -> Result<Json<DrawnDiagram>, String> {
         Ok(Json(blocking(move || diagram::draw(&a)).await?))
+    }
+
+    #[tool(description = "Flatten a 360 video into a normal 16:9 clip: decodes the equirectangular (2:1) frame, follows the moving subject in Rust (a running background model plus unit-sphere smoothing, no fixed crop), and re-encodes a flat .mp4 with the original audio, a PNG preview and the per-frame camera path (JSON). fov_deg sets the lens (default 90), smoothing how steady the camera is, max_pan_deg_s how fast it may pan. When no subject stands out against its background the call fails and writes nothing: the clip needs something that moves (a person, a vehicle, a hand). Drop the output in the clips folder and use its asset_name as a beat clip.")]
+    async fn flatten_360(&self, Parameters(a): Parameters<Flatten360Args>) -> Result<Json<FlattenedClip>, String> {
+        Ok(Json(blocking(move || flat360::flatten(&a)).await?))
     }
 
     #[tool(description = "Stylize a video into an ASCII-art or ordered-dither clip: decodes it, rebuilds every frame in Rust (glyphs by brightness for ascii, Bayer 8x8 thresholding for dither; source colors or monochrome) and re-encodes an .mp4 with the original audio. Returns the clip, a PNG preview and the frame stats. Save it in the project's clips folder and use its asset_name as a beat clip.")]
