@@ -14,8 +14,12 @@ permissions:
 
 env:
   # Windows links FFmpeg dynamically from a shared LGPL build (headers + import libraries); its DLLs ship next to the exe.
-  # The FFmpeg major version must match the ffmpeg-sys-fframes bindings (release/9.0).
-  FFMPEG_WIN_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip
+  # The FFmpeg major version must match the ffmpeg-sys-fframes bindings (release/9.0), and the 9.1 build does not work
+  # for bindgen: its libavutil/hwcontext_cuda.h needs the CUDA toolkit headers. So this pins the last 9.0 lgpl-shared
+  # build, from an immutable autobuild tag. The repository moved to FFmpeg-Builds/FFmpeg-Builds and the moving
+  # `latest` tag now only carries 8.1 and 9.1; when this URL dies, look for a 9.0 win64-lgpl-shared asset in the
+  # autobuild tags or move the bindings to a newer FFmpeg.
+  FFMPEG_WIN_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-shared-9.0.zip
 
 jobs:
   build:
