@@ -3,6 +3,18 @@
 Notable changes to Reelsmith. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-15
+
+### Added
+
+- **A second Linux archive for older distributions**: `reelsmith-<version>-x86_64-unknown-linux-gnu-glibc235.tar.gz` is
+  built on Ubuntu 22.04 and links against glibc 2.35, so it starts on Ubuntu 22.04, Debian 12 and RHEL 9. The archive
+  built on 24.04 stays the default for current distributions.
+
+### Notes
+
+- Everything else is 0.4.0; see below.
+
 ## [0.4.0] - 2026-12-15
 
 Everything merged since 0.3.1 (2026-11-11): the end of JavaScript in the render path, 360 footage, the agent memory
