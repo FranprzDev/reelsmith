@@ -103,22 +103,34 @@ pub fn tick(sc: &mut Score, hi: bool) -> Vec<f64> {
 }
 
 pub fn snare(sc: &mut Score, g: f64) -> Vec<f64> {
-    let t = tt(sc, 0.35);
-    let n = sc.noise(t.len());
-    let b = dsp::filt(&n, 2, Kind::Band(900.0, 8000.0), sc.sr);
-    t.iter().enumerate().map(|(i, x)| (b[i] * (-x * 16.0).exp() + (2.0 * PI * 190.0 * x).sin() * (-x * 25.0).exp() * 0.6) * g).collect()
+    let n = (0.35 * sc.sr) as usize;
+    let noise = sc.noise(n);
+    let b = dsp::filt(&noise, 2, Kind::Band(900.0, 8000.0), sc.sr);
+    (0..n).map(|i| {
+        let x = i as f64 / sc.sr;
+        (b[i] * (-x * 16.0).exp() + (2.0 * PI * 190.0 * x).sin() * (-x * 25.0).exp() * 0.6) * g
+    }).collect()
 }
 
 pub fn hat(sc: &mut Score) -> Vec<f64> {
-    let t = tt(sc, 0.06);
-    let n = sc.noise(t.len());
-    let h = dsp::filt(&n, 2, Kind::High(7000.0), sc.sr);
-    t.iter().enumerate().map(|(i, x)| h[i] * (-x * 80.0).exp()).collect()
+    let n = (0.06 * sc.sr) as usize;
+    let noise = sc.noise(n);
+    let h = dsp::filt(&noise, 2, Kind::High(7000.0), sc.sr);
+    (0..n).map(|i| {
+        let x = i as f64 / sc.sr;
+        h[i] * (-x * 80.0).exp()
+    }).collect()
 }
 
-/// a sine "pluck" (decaying sine at midi note `m`)
+/// a sine "pluck" (decaying sine at midi note `m`). One pass, no time vector: the bed builds hundreds of these
+/// per render and the vector only ever fed this loop.
 pub fn ping(sc: &Score, m: f64, dur: f64, dec: f64, amp: f64) -> Vec<f64> {
-    tt(sc, dur).iter().map(|x| (2.0 * PI * hz(m) * x).sin() * (-x * dec).exp() * amp).collect()
+    let n = (dur * sc.sr) as usize;
+    let w = 2.0 * PI * hz(m);
+    (0..n).map(|i| {
+        let x = i as f64 / sc.sr;
+        (w * x).sin() * (-x * dec).exp() * amp
+    }).collect()
 }
 
 pub fn pad_voice(sc: &mut Score, midis: &[f64], dur: f64, bright: f64, att: f64, rel: f64) -> Vec<f64> {
