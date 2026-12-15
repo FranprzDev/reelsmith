@@ -35,6 +35,10 @@ jobs:
         run: cargo build --release --locked -p promo
       - name: Build reelsmith
         run: cargo build --release --locked -p reelsmith
+      # flatten_360 ships its own geometry/tracker tests; run them where the binary is built
+      - name: flatten_360 tests
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo test -p reelsmith --bin reelsmith flat360
       - name: Smoke check
         run: |
           target/release/promo help

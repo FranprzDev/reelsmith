@@ -83,6 +83,9 @@ job is running. The usual tool order: `system_info` → `list_clips` (or `make_s
   engine) is accepted as a silent alias of fframes.
 - Overlays: `animate_svg` (SVG → alpha `.mov`), `draw_diagram` (Mermaid → self-drawing `.mov`), `stylize_clip` (ASCII /
   dither clips). Put results in the project's motion (or clips) folder and reference them by `asset_name`.
+- 360 footage: `flatten_360` turns an equirectangular (2:1) clip into a flat 16:9 clip that follows the moving
+  subject (background-model detection, unit-sphere smoothing, capped pan). It refuses a clip with no moving
+  subject rather than picking a framing. Run it before `list_clips`; the result is a normal beat clip.
 - Technical illustrations: read `.agents/skills/teardown/SKILL.md` and its linked references; the handoff is in
   `docs/TEARDOWN.md`. The skill creates SVG/PNG/PDF assets, not a new MCP tool: export an SVG, animate it with
   `animate_svg`, then use the normal project / brief / render flow. Always render and inspect a 360p preview before

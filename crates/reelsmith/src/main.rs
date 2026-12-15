@@ -7,6 +7,7 @@ mod animate;
 mod brief;
 mod clips;
 mod diagram;
+mod flat360;
 mod flubber;
 mod jobs;
 mod memory;
