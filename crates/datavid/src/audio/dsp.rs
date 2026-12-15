@@ -192,23 +192,37 @@ pub fn upsample(x: &[f64], up: usize) -> Vec<f64> {
     let half = h.len() / 2;
     let n = x.len() * up;
     let mut out = vec![0.0; n];
-    // polyphase: out[j] = sum_k x[k] h[j - k*up + half]
-    for (j, o) in out.iter_mut().enumerate() {
-        let jj = j + half;
-        let kmax = jj / up;
-        let mut s = 0.0;
-        let mut k = kmax as isize;
-        while k >= 0 {
-            let idx = jj as isize - k * up as isize;
-            if idx as usize >= h.len() {
-                break;
-            }
-            if (k as usize) < x.len() {
-                s += x[k as usize] * h[idx as usize];
-            }
-            k -= 1;
+    if x.is_empty() || n == 0 {
+        return out;
+    }
+    // Polyphase: output j reads h[(j + half) % up + t*up] with t ascending. Gathering each phase's coefficients once
+    // lets the inner loop run branch-free over two contiguous arrays, in the same summation order as the direct form
+    // (the old loop tested a range per tap and recomputed `jj - k*up` every time).
+    let mut taps: Vec<Vec<f64>> = vec![Vec::new(); up];
+    for (p, tap) in taps.iter_mut().enumerate() {
+        let mut idx = p;
+        while idx < h.len() {
+            tap.push(h[idx]);
+            idx += up;
         }
-        *o = s;
+    }
+    for (p, tap) in taps.iter().enumerate() {
+        let mut j = (p + up - half % up) % up;
+        while j < n {
+            let jj = j + half;
+            let kmax = jj / up;
+            let khi = kmax.min(x.len() - 1);
+            let t_lo = kmax - khi;
+            let t_hi = kmax.min(tap.len() - 1);
+            let mut s = 0.0;
+            let mut t = t_lo;
+            while t <= t_hi {
+                s += x[kmax - t] * tap[t];
+                t += 1;
+            }
+            out[j] = s;
+            j += up;
+        }
     }
     out
 }
