@@ -5,8 +5,11 @@ Vendored from https://github.com/wheresryan22/anatomy at commit
 Author: Ryan (@wheresryan22). License: MIT, preserved in `LICENSE` alongside this file.
 
 The upstream skill and its kit, references, scripts, tests and example sources are
-unchanged, with one exception: the generated example pages (`examples/*/*.html`) and
-PDFs (`examples/*/*.pdf`) are not vendored. Rebuild any of them with
+unchanged, with two exceptions: the generated example pages (`examples/*/*.html`) and
+PDFs (`examples/*/*.pdf`) are not vendored, and the test suite's child-process
+timeouts are raised from 15/30 s to 120 s (`scripts/*.test.mjs`), because a macOS CI
+runner can take longer than 30 s to launch Chrome and the killed child then fails a
+test that passes. Rebuild any of them with
 `node examples/<name>/build.mjs` (add `--light` for the light theme). Three built
 pages are kept because the regression suite in `scripts/` runs against them:
 `examples/turning-dial/turning-dial-verify-light.html` and
