@@ -23,7 +23,7 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.target }})
+    name: build (${{ matrix.target }}${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -31,18 +31,26 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            label: ""
           - os: macos-15
             target: aarch64-apple-darwin
+            label: ""
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            label: ""
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            label: ""
+          # built on 22.04 so it links against glibc 2.35 and runs on Debian 12, Ubuntu 22.04 and RHEL 9 too
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            label: "-glibc235"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-${{ matrix.target }}${{ matrix.label }}
       - name: System packages (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev pkg-config libfontconfig-dev
@@ -64,7 +72,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          name=reelsmith-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}-${{ matrix.target }}
+          name=reelsmith-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}-${{ matrix.target }}${{ matrix.label }}
           mkdir -p "dist/$name"
           cp README.md LICENSE "dist/$name/"
           if [ "$RUNNER_OS" = "Windows" ]; then
@@ -88,7 +96,7 @@ jobs:
           grep -q '"render"' mcp.jsonl
       - uses: actions/upload-artifact@v7
         with:
-          name: reelsmith-${{ matrix.target }}
+          name: reelsmith-${{ matrix.target }}${{ matrix.label }}
           path: |
             dist/*.tar.gz
             dist/*.zip
