@@ -10,6 +10,8 @@ Everything runs locally in one Rust binary, `reelsmith`, on top of a config-driv
 flashes on the cuts, an end card, a procedural (or your own) music bed mastered to −14 LUFS, and an SRT sidecar.
 Burned-in captions are off by default.
 
+Release notes: [CHANGELOG.md](CHANGELOG.md).
+
 ## Tools
 
 | Tool | What it does |

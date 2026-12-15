@@ -1,0 +1,58 @@
+# Changelog
+
+Notable changes to Reelsmith. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.4.0] - 2026-12-15
+
+Everything merged since 0.3.1 (2026-11-11): the end of JavaScript in the render path, 360 footage, the agent memory
+and the November fixes.
+
+### Added
+
+- **`flatten_360`**: an equirectangular (2:1) 360 clip (Insta360, GoPro Max, a phone in panorama video) becomes a flat
+  16:9 `.mp4` that follows the moving subject, with the original audio, a PNG preview and the per-frame camera path as
+  JSON. The subject is found with a running background model, its direction is smoothed on the unit sphere (so the
+  seam at ±180° is crossed the short way, never the long way round) and the pan is capped in degrees per second. A clip
+  where nothing moves against its background has no subject: the call fails with the measurement it made and writes
+  nothing, instead of framing at an angle nobody asked for. `examples/flat360/` builds a synthetic 360 clip to try it
+  without a camera.
+- **Agent memory**: `memory_load` returns the project's memory guide plus the lessons saved from earlier videos and
+  review rounds; `memory_offload` saves one after a render or an owner correction; `memory_guide` rewrites the strategy
+  when the lessons repeat or stop helping. The memory lives in `<project>/memory` as plain Markdown.
+- **`anatomy` skill** bundled for isometric explainer figures (`.agents/skills/anatomy`, MIT, upstream revision pinned
+  in `UPSTREAM.md`), with `docs/ANATOMY.md` covering the figure-to-video handoff and a CI job that runs its own tests.
+
+### Changed
+
+- **No JavaScript in the render path.** `morph_svg` runs a native Rust port of flubber (the JS goldens are kept as
+  parity tests), and the HyperFrames engine is retired: `engine = "hyperframes"` is accepted as a silent alias of
+  fframes. Building a video no longer needs Node or a JS runtime.
+- The Mermaid renderer (Pele) is still embedded and runs in-process inside the binary. It is the only JavaScript left,
+  it needs no Node, and it is what makes `draw_diagram` accept every Mermaid 12.1 diagram type.
+
+### Fixed
+
+- **Sample motion overlays were invisible**: `badge.mov` and `cta.mov` decoded with alpha 0 on every frame (60 and 120
+  frames). `drawbox` writes RGB but leaves the input alpha plane untouched, so boxes drawn over transparent black kept
+  alpha 0; `replace=1` writes alpha as well. The transparent background and the fade-in are unchanged. Verified on
+  ffmpeg 4.4 and 8.1: badge alpha 206/255 average over 60 frames, cta 17/255 over 120 (the box's area fraction).
+
+### Performance
+
+- Plates: fast lossless intermediate PNG compression, and uncached crop measurements in parallel.
+- Captions: the frame XML is written without temporary buffers.
+
+### Not in this release
+
+- Remotion was added as a third render engine and reverted within the window (PRs #87 and #88); it is not part of 0.4.0.
+
+## Earlier versions
+
+- **0.3.1** (2026-11-11): optimization batch (audio decoding, morph font scan, ASCII kernels, mux, SVG escaping,
+  caption width), with a measured report.
+- **0.3.0** (2026-11-11): optional sampled SoundFont music palettes (acoustic, cinematic, funk) and brief-driven
+  music direction.
+- **0.2.x** (2026-11-08 to 2026-11-10): `morph_svg`, four release targets, and validation fixes around briefs, music
+  and failed renders.
+- **0.1.0** (2026-11-04): first public release, binaries for Windows, Linux and macOS arm64.
