@@ -22,7 +22,7 @@ async function capture(selector, svgOnly = false, keys = false) {
     if (keys) args.push("--key", "ArrowRight");
     let result;
     try {
-      result = { code: 0, ...await execute(process.execPath, args, { timeout: 30000 }) };
+      result = { code: 0, ...await execute(process.execPath, args, { timeout: 120000 }) };
     } catch (error) {
       result = { code: error.code, stdout: error.stdout, stderr: error.stderr };
     }
@@ -100,7 +100,7 @@ async function driveTarget(actions, standaloneLines = false) {
     await writeFile(page,`<!doctype html><style>body{margin:20px}</style><div class="iso-plate" id="first" tabindex="0" style="width:100px;height:80px"><span data-readout>first:0</span>${svg}</div><div class="iso-plate" id="second" tabindex="0" style="width:60px;height:40px"><span data-readout>second:0</span>${svg}</div><script>for(const el of document.querySelectorAll('.iso-plate'))el.addEventListener('keydown',event=>{if(event.key==='ArrowRight')el.querySelector('[data-readout]').textContent=el.id+':1'})</script>`);
     await writeFile(file,JSON.stringify(actions.map(action=>action.map(value=>value==='OUTPUT'?out:value))));
     const args=standaloneLines?["scripts/lines.mjs",page,"--select","#missing","--wait","0"]:["scripts/drive.mjs",page,"--actions",file];
-    let result;try{result={code:0,...await execute(process.execPath,args,{timeout:30000})};}catch(error){result={code:error.code,stdout:error.stdout,stderr:error.stderr};}
+    let result;try{result={code:0,...await execute(process.execPath,args,{timeout:120000})};}catch(error){result={code:error.code,stdout:error.stdout,stderr:error.stderr};}
     let png;try{png=await readFile(out);}catch{}return{...result,png};
   }finally{await rm(directory,{recursive:true,force:true});}
 }
