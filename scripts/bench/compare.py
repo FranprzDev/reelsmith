@@ -64,6 +64,23 @@ def main():
             bv, av = b["stage_median"].get(s), a["stage_median"].get(s)
             cells.append(f"{av - bv:>+9.2f}" if bv is not None and av is not None else f"{'-':>9}")
         print(f"{name:<14} " + " ".join(cells))
+    steps = sorted({k for c in before["configs"].values() for k in c.get("timing_median", {})}
+                   | {k for c in after["configs"].values() for k in c.get("timing_median", {})})
+    if steps:
+        print()
+        print("# steps inside the stages, delta in seconds (negative is faster)")
+        print(f"{'config':<14} " + " ".join(f"{k.replace('audio.', 'a.'):>10}" for k in steps))
+        for name, b in before["configs"].items():
+            a = after["configs"].get(name)
+            if not a:
+                continue
+            cells = []
+            for k in steps:
+                bv = b.get("timing_median", {}).get(k)
+                av = a.get("timing_median", {}).get(k)
+                cells.append(f"{av - bv:>+10.3f}" if bv is not None and av is not None else f"{'-':>10}")
+            print(f"{name:<14} " + " ".join(cells))
+
     if before.get("flatten_360_s") is not None and after.get("flatten_360_s") is not None:
         print(f"{'flatten_360':<14} {before['flatten_360_s']:>8.2f} {after['flatten_360_s']:>8.2f} "
               f"{after['flatten_360_s'] - before['flatten_360_s']:>+8.2f} "

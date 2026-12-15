@@ -240,6 +240,7 @@ def parse_events(stdout):
     frames render), so a stage's own time is its done minus its own start, never a difference between stages."""
     started = {}
     stages = {}
+    timings = {}
     result = None
     for line in stdout.splitlines():
         line = line.strip()
@@ -256,9 +257,11 @@ def parse_events(stdout):
             elif status in ("done", "skipped", "failed"):
                 begin = started.get(stage, 0.0)
                 stages[stage] = round((seconds or 0.0) - (begin or 0.0), 2)
+        elif ev.get("event") == "timing":
+            timings[ev.get("name")] = ev.get("seconds")
         elif ev.get("event") == "result":
             result = ev
-    return stages, result
+    return stages, timings, result
 
 
 def render_once(binary, config, tier, workdir, jobs):
@@ -272,9 +275,9 @@ def render_once(binary, config, tier, workdir, jobs):
     started = time.perf_counter()
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     wall = time.perf_counter() - started
-    stages, result = parse_events(proc.stdout)
+    stages, timings, result = parse_events(proc.stdout)
     ok = proc.returncode == 0
-    return {"wall": wall, "ok": ok, "code": proc.returncode, "stages": stages,
+    return {"wall": wall, "ok": ok, "code": proc.returncode, "stages": stages, "timings": timings,
             "result": result, "stderr_tail": proc.stderr[-600:] if not ok else ""}
 
 
@@ -355,7 +358,8 @@ def main():
             r = render_once(a.binary, configs[name], a.tier, a.workdir, a.jobs)
             stages = per_stage_durations(r["stages"])
             rows.append({"run": i + 1, "total": round(r["wall"], 2), "stages": stages,
-                         "ok": r["ok"], "code": r["code"], "stderr_tail": r["stderr_tail"]})
+                         "timings": r["timings"], "ok": r["ok"], "code": r["code"],
+                         "stderr_tail": r["stderr_tail"]})
             cells = " ".join(f"{stages.get(s, 0):>7.2f}" if s in stages else f"{'-':>7}" for s in STAGES)
             print(f"{name:<12} {i + 1:>3} {r['wall']:>7.2f} {cells} {'ok' if r['ok'] else 'FAIL':>7}")
         ok_rows = [r for r in rows if r["ok"]]
@@ -364,12 +368,24 @@ def main():
             "stage_median": {s: round(statistics.median([r["stages"][s] for r in ok_rows if s in r["stages"]]), 2)
                              for s in STAGES
                              if any(s in r["stages"] for r in ok_rows)},
+            "timing_median": {k: round(statistics.median([r["timings"][k] for r in ok_rows if k in r["timings"]]), 3)
+                              for k in sorted({k for r in ok_rows for k in r["timings"]})},
             "runs": rows,
         }
         report["configs"][name] = summary
         if summary["total_median"] is not None:
             print(f"{name:<12} {'med':>3} {summary['total_median']:>7.2f} "
                   + " ".join(f"{summary['stage_median'].get(s, 0):>7.2f}" if s in summary["stage_median"] else f"{'-':>7}" for s in STAGES))
+
+    steps = sorted({k for c in report["configs"].values() for k in c["timing_median"]})
+    if steps:
+        print()
+        print("# steps inside the stages (median, seconds)")
+        print(f"{'config':<12} " + " ".join(f"{k.replace('audio.', 'a.'):>10}" for k in steps))
+        for name, c in report["configs"].items():
+            if c["total_median"] is None:
+                continue
+            print(f"{name:<12} " + " ".join(f"{c['timing_median'].get(k, 0):>10.3f}" for k in steps))
 
     if a.json:
         with open(a.json, "w") as f:

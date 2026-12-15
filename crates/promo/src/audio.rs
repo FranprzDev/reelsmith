@@ -284,6 +284,15 @@ fn audio_key(p: &Plan) -> String {
 }
 
 pub fn run(p: &Plan, ev: &Events) -> Result<()> {
+    let clock = std::time::Instant::now();
+    let mut mark = clock;
+    // splits the audio stage into its steps when --json is on, so a bench can say where the time goes
+    macro_rules! step {
+        ($name:expr) => {{
+            ev.timing($name, mark.elapsed().as_secs_f64());
+            mark = std::time::Instant::now();
+        }};
+    }
     let out = p.audio_wav();
     let stamp = p.build_dir.join(".audio");
     let key = audio_key(p);
@@ -311,12 +320,14 @@ pub fn run(p: &Plan, ev: &Events) -> Result<()> {
     for c in &p.cues {
         add_cue(&mut sc, c.kind, c.t, c.gain);
     }
+    step!("audio.score");
     let ir = if sc.wet.iter().flatten().all(|v| *v == 0.0) {
         [vec![], vec![]]
     } else {
         sc.impulse(2.2)
     };
     let mut mix = sc.mixdown(&ir);
+    step!("audio.mixdown");
     for ch in mix.iter_mut() {
         ch.truncate(sc.n);
     }
@@ -353,6 +364,7 @@ pub fn run(p: &Plan, ev: &Events) -> Result<()> {
             ch.iter_mut().for_each(|v| *v *= 0.5 / pk);
         }
     }
+    step!("audio.bed");
     let vo = match &p.voiceover {
         Some(v) => Some((v, media::decode_audio(Path::new(&v.file), &tmp, 0.0, None).with_context(|| format!("voice-over {}", v.file))?)),
         None => None,
@@ -376,9 +388,12 @@ pub fn run(p: &Plan, ev: &Events) -> Result<()> {
         add_at(&mut mix, x, v.offset, 0.9 / pk * db(v.gain_db));
         ev.log(&format!("audio: voice-over {} at {:.2}s", v.file, v.offset));
     }
+    step!("audio.voices");
     anyhow::ensure!(peak(&mix) > 1e-6, "the mix is silent: set music.kind, a voice-over or overlay sfx");
     let (y, l) = master::master(&mix, SR, &master::Target { lufs: p.audio.lufs, ceiling_db: p.audio.ceiling_db, ceiling_env: vec![] })?;
+    step!("audio.master");
     write_wav(&out, SR, &y)?;
+    step!("audio.write");
     std::fs::write(&stamp, &key)?;
     std::fs::write(p.build_dir.join("audio_loudness.json"), serde_json::to_string_pretty(&l)?)?;
     ev.log(&format!("audio: {} ({:.2} LUFS, {:.2} dBTP, LRA {:.1})", out.display(), l.integrated_lufs, l.true_peak_dbtp, l.lra));
