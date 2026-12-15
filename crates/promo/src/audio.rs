@@ -405,7 +405,10 @@ pub fn run(p: &Plan, ev: &Events) -> Result<()> {
     }
     step!("audio.voices");
     anyhow::ensure!(peak(&mix) > 1e-6, "the mix is silent: set music.kind, a voice-over or overlay sfx");
-    let (y, l) = master::master(&mix, SR, &master::Target { lufs: p.audio.lufs, ceiling_db: p.audio.ceiling_db, ceiling_env: vec![] })?;
+    let (y, l, master_parts) = master::master_profiled(&mix, SR, &master::Target { lufs: p.audio.lufs, ceiling_db: p.audio.ceiling_db, ceiling_env: vec![] })?;
+    for (name, secs) in &master_parts {
+        ev.timing(name, *secs);
+    }
     step!("audio.master");
     write_wav(&out, SR, &y)?;
     step!("audio.write");
