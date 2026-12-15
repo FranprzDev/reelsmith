@@ -168,21 +168,45 @@ fn limit(x: &[Vec<f64>; 2], sr: usize, t: &Target) -> [Vec<f64>; 2] {
 
 /// normalise, saturate, limit, and iterate the gain until the integrated loudness is within 0.08 LU of the target
 pub fn master(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([Vec<f64>; 2], Loudness)> {
+    master_profiled(mix, sr, t).map(|(y, l, _)| (y, l))
+}
+
+/// the same mastering, also returning where its time went (seconds per part) so a bench can say what to attack
+pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([Vec<f64>; 2], Loudness, Vec<(&'static str, f64)>)> {
+    let clock = std::time::Instant::now();
+    let mut mark = clock;
+    let mut parts: Vec<(&'static str, f64)> = Vec::new();
+    let lap = |parts: &mut Vec<(&'static str, f64)>, name: &'static str, mark: &mut std::time::Instant| {
+        parts.push((name, mark.elapsed().as_secs_f64()));
+        *mark = std::time::Instant::now();
+    };
     let pk = mix.iter().flat_map(|c| c.iter()).fold(0.0f64, |a, v| a.max(v.abs())).max(1e-9);
     let mut x = [vec![], vec![]];
     for ch in 0..2 {
         x[ch] = mix[ch].iter().map(|v| ((v / pk * 0.5) * 1.3).tanh() / 1.3).collect();
     }
+    lap(&mut parts, "audio.master.pregain", &mut mark);
     let goal = t.lufs + 0.05;
     let ceiling = ceiling_for(t, x[0].len() * 4, sr);
+    let mut limit_s = 0.0f64;
+    let mut measure_s = 0.0f64;
+    let mut iterations = 0usize;
     for _ in 0..6 {
+        iterations += 1;
         let y = match &ceiling {
             Some(c) => limit_with_ceiling(&x, sr, c),
             None => limit_with_env(&x, sr, t),
         };
+        limit_s += mark.elapsed().as_secs_f64();
+        mark = std::time::Instant::now();
         let l = measure(&y, sr)?;
+        measure_s += mark.elapsed().as_secs_f64();
+        mark = std::time::Instant::now();
         if (l.integrated_lufs - goal).abs() < 0.08 {
-            return Ok((y, l));
+            parts.push(("audio.master.limit", limit_s));
+            parts.push(("audio.master.measure", measure_s));
+            parts.push(("audio.master.iterations", iterations as f64));
+            return Ok((y, l, parts));
         }
         let g = 10f64.powf((goal - l.integrated_lufs) / 20.0);
         for ch in x.iter_mut() {
@@ -193,8 +217,14 @@ pub fn master(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([Vec<f64>; 
         Some(c) => limit_with_ceiling(&x, sr, c),
         None => limit_with_env(&x, sr, t),
     };
+    limit_s += mark.elapsed().as_secs_f64();
+    mark = std::time::Instant::now();
     let l = measure(&y, sr)?;
-    Ok((y, l))
+    measure_s += mark.elapsed().as_secs_f64();
+    parts.push(("audio.master.limit", limit_s));
+    parts.push(("audio.master.measure", measure_s));
+    parts.push(("audio.master.iterations", iterations as f64));
+    Ok((y, l, parts))
 }
 
 #[cfg(test)]
