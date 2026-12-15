@@ -59,6 +59,11 @@ impl Events {
         let secs = (self.started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
         self.emit(json!({"event": "stage", "stage": stage, "status": status, "seconds": secs}));
     }
+    /// A measured step inside a stage, for profiling: `{"event":"timing","name":"audio.master","seconds":1.2}`.
+    /// Cheap enough to leave in: it only formats a string when `--json` is on.
+    pub fn timing(&self, name: &str, seconds: f64) {
+        self.emit(json!({"event": "timing", "name": name, "seconds": (seconds * 1000.0).round() / 1000.0}));
+    }
     pub fn progress(&self, stage: Stage, done: usize, total: usize) {
         self.emit(json!({"event": "progress", "stage": stage, "done": done, "total": total}));
     }
