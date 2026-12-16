@@ -3,6 +3,33 @@
 Notable changes to Reelsmith. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-16
+
+### Added
+
+- **`--preview-px N`**: the preview at another short side than 360, for a faster check. Rendering the preview at 240
+  instead of 360 measured **-30% of the wall clock** on a whole build (bench 49703627940, 5 runs, four configs), because
+  the renderer's cost is per pixel. The default does not change: `--preview` is still 360p, and the smaller preview gets
+  its own build directory and output name so the two never mix. What it costs is sharpness; that is why it is a flag.
+
+### Changed
+
+- **The audio stage does about 30% less work per step**: the bed's voices are built in one pass instead of through a
+  temporary time vector, each pluck note is synthesised once instead of hundreds of times per render, and the pad's
+  harmonic sum and the 4x resampler spread their per-sample work over the cores. `a.score` and the limiter steps are
+  each about 30% cheaper (measured per step, same machine, same clips).
+- **A build can now say where its time goes**: with `--json`, the audio stage reports `a.score`, `a.master` and the
+  limiter's parts, and the render stage reports `render.svg`, `render.raster`, `render.parse` and `render.pixels`. A
+  slow build no longer needs a guess.
+
+### Notes
+
+- **The 50% render target was not reached, and the reason is measured**: the render's time is inside the `fframes`
+  rasteriser, and it scales with output pixels rather than with what a frame draws. Dropping the plate image saves
+  nothing measurable, the overlays 1.7-4.3%, the captions 3%, and a frame with nothing in it still costs ~95% of the
+  raster. Caching the per-frame parse was measured at ~1% of the render and rejected. The measurements, including the
+  experiments that were dropped, are in `docs/PERFORMANCE_0.5.0.md`.
+
 ## [0.4.1] - 2026-12-15
 
 ### Added
