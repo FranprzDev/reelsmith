@@ -53,8 +53,40 @@ frame documents: it is inside `fframes`, and inside that it is almost entirely r
   0.026-0.124 s against `render.pixels` 4.8-7.5 s, so a parse cache that always hit would save about 1% of the render.
   Do not retry it without a different number.
 
+## What the render's raster cost is made of
+
+Measured by dropping one element at a time on throwaway branches (they change pixels on purpose and are never merged)
+and reading `render.pixels` against the instrumented build in the same run, 5 runs each:
+
+| dropped from the frame | effect on `render.pixels` |
+|---|---|
+| the overlay images | -1.7% (flat), -4.3% (overlays) |
+| the caption with its filters | -3.0% (captions) |
+| the plate image | nothing measurable |
+| everything (a bare frame, one black rect) | ~5% |
+
+So the content we draw is about 5% of the raster. The rest is fframes' per-frame pipeline: fill, rasterise the tree,
+convert to RGBA.
+
+The cost is per pixel, not per frame. Rendering the preview at 240p instead of 360p (throwaway branch, 5 runs, bench
+49703627940) gives `render.pixels` -51% to -55%, which is the pixel-area ratio (240^2/360^2 = 0.44), and the wall clock
+of a whole preview:
+
+| config | 360p preview | 240p preview | delta |
+|---|---:|---:|---:|
+| flat | 4.67 | 3.17 | -32.1% |
+| overlays | 4.94 | 3.45 | -30.2% |
+| captions | 4.91 | 3.49 | -28.9% |
+| three-sixty | 3.24 | 2.31 | -28.7% |
+| TOTAL | 17.76 | 12.42 | -30.1% |
+
+That run also shows the audio steps dropping (a.master 1.12 -> 0.87) with no audio change at all: the audio thread
+competes with the render pool, so a cheaper render speeds up the audio's measured time too.
+
 ## Open
 
-The render's cost is rasterising the frame's SVG tree. Which element owns it is being measured by dropping one element
-at a time on throwaway branches and reading `render.pixels`: the plate image, the overlay images, the caption with its
-filters, the vignette. A fix from that has to keep the pixels identical; if it cannot, it needs a decision, not a PR.
+Two levers, both product decisions rather than optimisations:
+
+1. A lower preview working resolution. 240p is -30% of the wall clock, measured; what changes is what the user sees.
+2. A faster rasteriser. resvg costs about 28 ns per pixel here, which is slow for what the frames contain; replacing it
+   is a large piece of work.
