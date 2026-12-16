@@ -61,7 +61,7 @@ impl FrameBuilder {
         let k = clamp((t - sh.t0) / (sh.t1 - sh.t0));
         let z = lerp(sh.z0, sh.z1, k);
         let (zw, zh) = (w * z, h * z);
-        let _ = write!(s, r#"<image href="{}" x="{:.2}" y="{:.2}" width="{zw:.2}" height="{zh:.2}" preserveAspectRatio="none"/>"#, Plan::bg_name(f), (w - zw) / 2.0, (h - zh) / 2.0);
+        let _ = (zw, zh); // experiment: plate image dropped
         if p.look.vignette > 0.0 {
             let _ = write!(s, r#"<rect width="{w}" height="{h}" fill="url(#vig)" opacity="{}"/>"#, op(p.look.vignette));
         }
