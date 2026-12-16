@@ -135,7 +135,9 @@ pub fn ping(sc: &Score, m: f64, dur: f64, dec: f64, amp: f64) -> Vec<f64> {
 
 pub fn pad_voice(sc: &mut Score, midis: &[f64], dur: f64, bright: f64, att: f64, rel: f64) -> Vec<f64> {
     let t = tt(sc, dur + rel);
-    let mut s = vec![0.0; t.len()];
+    // the phases are a recurrence per detune and the rng draws must stay in order, so they are built first; the
+    // harmonic sum is then per sample, which is what makes it the expensive part and lets it spread over the cores
+    let mut voices: Vec<(Vec<f64>, Vec<f64>)> = Vec::new();
     for &m in midis {
         for det in [-0.07, 0.0, 0.08] {
             let f = hz(m + det);
@@ -148,14 +150,23 @@ pub fn pad_voice(sc: &mut Score, midis: &[f64], dur: f64, bright: f64, att: f64,
                 })
                 .collect()
             };
-            for k in 1..7 {
-                let w = 1.0 / (k as f64).powf(1.6 - 0.5 * bright);
-                for i in 0..t.len() {
-                    s[i] += (2.0 * PI * k as f64 * ph[i]).sin() * w;
-                }
-            }
+            let ws: Vec<f64> = (1..7).map(|k| 1.0 / (k as f64).powf(1.6 - 0.5 * bright)).collect();
+            voices.push((ph, ws));
         }
     }
+    let mut s = vec![0.0; t.len()];
+    dsp::par_fill(&mut s, |base, part| {
+        for (j, o) in part.iter_mut().enumerate() {
+            let i = base + j;
+            let mut acc = 0.0;
+            for (ph, ws) in &voices {
+                for (ki, w) in ws.iter().enumerate() {
+                    acc += (2.0 * PI * (ki + 1) as f64 * ph[i]).sin() * w;
+                }
+            }
+            *o = acc;
+        }
+    });
     let norm = (midis.len() * 3) as f64;
     t.iter().enumerate().map(|(i, x)| s[i] * (x / att).min(1.0) * ((dur + rel - x) / rel).clamp(0.0, 1.0) / norm).collect()
 }
@@ -192,6 +203,47 @@ pub fn choir(sc: &mut Score, midis: &[f64], dur: f64, att: f64, rel: f64) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// the pad as it was written before the sample range was spread over the cores: one pass per harmonic
+    fn reference_pad_voice(sc: &mut Score, midis: &[f64], dur: f64, bright: f64, att: f64, rel: f64) -> Vec<f64> {
+        let t = tt(sc, dur + rel);
+        let mut s = vec![0.0; t.len()];
+        for &m in midis {
+            for det in [-0.07, 0.0, 0.08] {
+                let f = hz(m + det);
+                let r0 = sc.random() * 6.0;
+                let ph: Vec<f64> = {
+                    let mut acc = 0.0;
+                    t.iter().map(|x| {
+                        acc += f * (1.0 + 0.003 * (2.0 * PI * 5.1 * x + r0).sin());
+                        acc / sc.sr
+                    })
+                    .collect()
+                };
+                for k in 1..7 {
+                    let w = 1.0 / (k as f64).powf(1.6 - 0.5 * bright);
+                    for i in 0..t.len() {
+                        s[i] += (2.0 * PI * k as f64 * ph[i]).sin() * w;
+                    }
+                }
+            }
+        }
+        let norm = (midis.len() * 3) as f64;
+        t.iter().enumerate().map(|(i, x)| s[i] * (x / att).min(1.0) * ((dur + rel - x) / rel).clamp(0.0, 1.0) / norm).collect()
+    }
+
+    #[test]
+    fn pad_voice_matches_reference_bits() {
+        // long enough to take the parallel path
+        for (dur, rel) in [(1.0, 0.5), (0.3, 0.2)] {
+            let midis = [57.0, 60.0, 64.0];
+            let mut a = Score::new(48000, dur + rel, 7);
+            let mut b = Score::new(48000, dur + rel, 7);
+            let x = pad_voice(&mut a, &midis, dur, 0.35, 0.25, rel);
+            let y = reference_pad_voice(&mut b, &midis, dur, 0.35, 0.25, rel);
+            assert_bits_eq(&x, &y, &format!("pad_voice dur={dur} rel={rel}"));
+        }
+    }
 
     fn assert_bits_eq(a: &[f64], b: &[f64], what: &str) {
         assert_eq!(a.len(), b.len(), "{what} length");
