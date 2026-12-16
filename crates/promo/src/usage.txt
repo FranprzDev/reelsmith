@@ -16,6 +16,10 @@ commands
 
 resolution (default: 720p draft)
   --preview                  360p (short side 360): smoke tests and quick looks
+  --preview-px N             the same fast tier at another short side, 64..1080. 240 measured -30% of the wall
+                             clock on a whole build, because the renderer's cost is per pixel; it is also a
+                             visibly softer preview, which is why 360 stays the default. Its own tag
+                             (preview240) keeps its frames, chunks and output apart from the 360p preview's.
   --final                    1080p design canvas (or PROMO_FINAL=1), only once the draft is approved
 
 overrides
