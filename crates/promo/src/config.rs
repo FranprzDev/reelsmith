@@ -62,7 +62,7 @@ impl Res {
     /// output scale relative to the 1080p design canvas
     pub fn scale(self) -> f64 {
         match self {
-            Res::Preview => 360.0 / 1080.0,
+            Res::Preview => 240.0 / 1080.0, // experiment: is the render's cost per pixel?
             Res::Draft => 720.0 / 1080.0,
             Res::Final => 1.0,
         }
