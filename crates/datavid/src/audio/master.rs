@@ -244,7 +244,7 @@ pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([V
         }
     }
     let y = match &ceiling {
-        Some(c) => limit_with_ceiling(&x, sr, c),
+        Some(c) => limit_with_ceiling_profiled(&x, sr, c, &mut inner),
         None => limit_with_env(&x, sr, t),
     };
     limit_s += mark.elapsed().as_secs_f64();
