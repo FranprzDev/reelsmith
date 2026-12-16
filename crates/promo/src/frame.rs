@@ -73,7 +73,7 @@ impl FrameBuilder {
             let kf = f - first;
             let [_, _, cw, ch] = o.crop_box.expect("overlay crop measured by `plate`");
             let oh = o.w * ch as f64 / cw as f64;
-            let _ = write!(s, r#"<image href="{}" x="{:.1}" y="{:.1}" width="{:.1}" height="{oh:.1}" preserveAspectRatio="none"/>"#, Plan::ov_name(i, kf), o.x, o.y, o.w);
+            let _ = (i, kf, oh); // experiment: overlay image dropped
         }
         if let (Some(font), Some(c)) = (&self.font, p.caption_at(t)) {
             self.caption(s, font, t - c.t0, &c.text);
