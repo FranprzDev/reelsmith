@@ -186,6 +186,27 @@ fn interp_fir(up: usize) -> Vec<f64> {
     }
 }
 
+/// Fills `out` from its own indices, spreading the work over a few workers. Every element is computed from its index
+/// alone, so the samples do not depend on the number of workers or on where the range is split.
+fn par_fill<F>(out: &mut [f64], f: F)
+where
+    F: Fn(usize, &mut [f64]) + Sync,
+{
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
+    let n = out.len();
+    if workers < 2 || n < (1 << 15) {
+        f(0, out);
+        return;
+    }
+    let chunk = n.div_ceil(workers);
+    std::thread::scope(|s| {
+        for (i, part) in out.chunks_mut(chunk).enumerate() {
+            let f = &f;
+            s.spawn(move || f(i * chunk, part));
+        }
+    });
+}
+
 /// upsample by `up` (zero-stuff + FIR), output length x.len() * up, delay-compensated
 pub fn upsample(x: &[f64], up: usize) -> Vec<f64> {
     let h = interp_fir(up);
@@ -206,12 +227,15 @@ pub fn upsample(x: &[f64], up: usize) -> Vec<f64> {
             idx += up;
         }
     }
-    for (p, tap) in taps.iter().enumerate() {
-        let mut j = (p + up - half % up) % up;
-        while j < n {
+    let taps = &taps;
+    let xlen = x.len();
+    par_fill(&mut out, |base, part| {
+        for (k, o) in part.iter_mut().enumerate() {
+            let j = base + k;
+            let tap = &taps[(j + half) % up];
             let jj = j + half;
             let kmax = jj / up;
-            let khi = kmax.min(x.len() - 1);
+            let khi = kmax.min(xlen - 1);
             let t_lo = kmax - khi;
             let t_hi = kmax.min(tap.len() - 1);
             let mut s = 0.0;
@@ -220,10 +244,9 @@ pub fn upsample(x: &[f64], up: usize) -> Vec<f64> {
                 s += x[kmax - t] * tap[t];
                 t += 1;
             }
-            out[j] = s;
-            j += up;
+            *o = s;
         }
-    }
+    });
     out
 }
 
@@ -236,16 +259,19 @@ pub fn downsample(x: &[f64], down: usize) -> Vec<f64> {
     };
     let half = h.len() / 2;
     let n = x.len() / down;
-    (0..n)
-        .map(|i| {
-            let c = i * down;
+    let mut out = vec![0.0; n];
+    let h = &h;
+    let xlen = x.len();
+    par_fill(&mut out, |base, part| {
+        for (k, o) in part.iter_mut().enumerate() {
+            let c = (base + k) * down;
             let mut s = 0.0;
             // precompute valid k range, then zip contiguous slices in ascending k order
             let mut lo = if half > c { half - c } else { 0 };
             if lo > h.len() {
                 lo = h.len();
             }
-            let hi_raw = x.len() + half - c;
+            let hi_raw = xlen + half - c;
             let mut hi = if hi_raw < h.len() { hi_raw } else { h.len() };
             if hi < lo {
                 hi = lo;
@@ -259,9 +285,10 @@ pub fn downsample(x: &[f64], down: usize) -> Vec<f64> {
                     s += *xv * *hv;
                 }
             }
-            s
-        })
-        .collect()
+            *o = s;
+        }
+    });
+    out
 }
 
 
@@ -444,6 +471,19 @@ mod tests {
             assert_bits_eq(&a, &b, &format!("interp_fir({up})"));
         }
         assert_bits_eq(&interp_fir(4), &interp_fir(4), "cached interp_fir(4)");
+    }
+
+    #[test]
+    fn upsample_large_matches_reference_bits() {
+        // big enough to take the parallel path, so the chunk offsets are covered too
+        let x = signal("random", 40_000, 11);
+        assert_bits_eq(&upsample(&x, 4), &reference_upsample(&x, 4), "upsample large");
+    }
+
+    #[test]
+    fn downsample_large_matches_reference_bits() {
+        let x = signal("random", 160_000, 13);
+        assert_bits_eq(&downsample(&x, 4), &reference_downsample(&x, 4), "downsample large");
     }
 
     #[test]
