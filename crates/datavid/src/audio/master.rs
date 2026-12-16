@@ -129,8 +129,24 @@ fn finish_limit(up: [Vec<f64>; 2], need: &[f64], sr: usize) -> [Vec<f64>; 2] {
     out
 }
 
+#[cfg(test)]
 fn limit_with_ceiling(x: &[Vec<f64>; 2], sr: usize, ceiling: &Ceiling) -> [Vec<f64>; 2] {
+    let mut parts = Vec::new();
+    limit_with_ceiling_profiled(x, sr, ceiling, &mut parts)
+}
+
+/// the same limiting, reporting where its time went: the limiter is the bulk of the master, and only the inside
+/// of it can say whether the cost is the resampling, the per-sample ceiling, or the gain smoothing
+fn limit_with_ceiling_profiled(
+    x: &[Vec<f64>; 2],
+    sr: usize,
+    ceiling: &Ceiling,
+    parts: &mut Vec<(&'static str, f64)>,
+) -> [Vec<f64>; 2] {
+    let mut mark = std::time::Instant::now();
     let up = [dsp::upsample(&x[0], 4), dsp::upsample(&x[1], 4)];
+    parts.push(("audio.limit.upsample", mark.elapsed().as_secs_f64()));
+    mark = std::time::Instant::now();
     let n = up[0].len();
     let need: Vec<f64> = (0..n)
         .map(|i| {
@@ -139,7 +155,19 @@ fn limit_with_ceiling(x: &[Vec<f64>; 2], sr: usize, ceiling: &Ceiling) -> [Vec<f
             (c / pk).min(1.0)
         })
         .collect();
-    finish_limit(up, &need, sr)
+    parts.push(("audio.limit.need", mark.elapsed().as_secs_f64()));
+    mark = std::time::Instant::now();
+    let la = 4 * (0.025 * sr as f64) as usize;
+    let g = smooth_gain(&need, la);
+    parts.push(("audio.limit.smooth", mark.elapsed().as_secs_f64()));
+    mark = std::time::Instant::now();
+    let mut out = [vec![], vec![]];
+    for ch in 0..2 {
+        let y: Vec<f64> = up[ch].iter().zip(g.iter()).map(|(a, b)| a * b).collect();
+        out[ch] = dsp::downsample(&y, 4);
+    }
+    parts.push(("audio.limit.apply", mark.elapsed().as_secs_f64()));
+    out
 }
 
 fn limit_with_env(x: &[Vec<f64>; 2], sr: usize, t: &Target) -> [Vec<f64>; 2] {
@@ -191,10 +219,11 @@ pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([V
     let mut limit_s = 0.0f64;
     let mut measure_s = 0.0f64;
     let mut iterations = 0usize;
+    let mut inner: Vec<(&'static str, f64)> = Vec::new();
     for _ in 0..6 {
         iterations += 1;
         let y = match &ceiling {
-            Some(c) => limit_with_ceiling(&x, sr, c),
+            Some(c) => limit_with_ceiling_profiled(&x, sr, c, &mut inner),
             None => limit_with_env(&x, sr, t),
         };
         limit_s += mark.elapsed().as_secs_f64();
@@ -206,6 +235,7 @@ pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([V
             parts.push(("audio.master.limit", limit_s));
             parts.push(("audio.master.measure", measure_s));
             parts.push(("audio.master.iterations", iterations as f64));
+            flush_inner(&mut parts, &inner);
             return Ok((y, l, parts));
         }
         let g = 10f64.powf((goal - l.integrated_lufs) / 20.0);
@@ -214,7 +244,7 @@ pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([V
         }
     }
     let y = match &ceiling {
-        Some(c) => limit_with_ceiling(&x, sr, c),
+        Some(c) => limit_with_ceiling_profiled(&x, sr, c, &mut inner),
         None => limit_with_env(&x, sr, t),
     };
     limit_s += mark.elapsed().as_secs_f64();
@@ -224,7 +254,18 @@ pub fn master_profiled(mix: &[Vec<f64>; 2], sr: usize, t: &Target) -> Result<([V
     parts.push(("audio.master.limit", limit_s));
     parts.push(("audio.master.measure", measure_s));
     parts.push(("audio.master.iterations", iterations as f64));
+    flush_inner(&mut parts, &inner);
     Ok((y, l, parts))
+}
+
+/// the limiter reports once per iteration; the master wants the sum
+fn flush_inner(parts: &mut Vec<(&'static str, f64)>, inner: &[(&'static str, f64)]) {
+    for &(name, secs) in inner {
+        match parts.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, v)) => *v += secs,
+            None => parts.push((name, secs)),
+        }
+    }
 }
 
 #[cfg(test)]
