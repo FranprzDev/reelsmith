@@ -147,7 +147,10 @@ pub fn build(cfg: &Path, o: &BuildOptions, ev: &Events) -> Result<BuildOutcome> 
 
             ev.stage(Stage::Render, Status::Start);
             let fb = crate::frame::FrameBuilder::new(p.clone())?;
-            render::render_all(&fb, r, o.chunk_frames, o.retries, None, o.jobs, &backend, ev)?;
+            // the mix is building on its own thread right now, so the chunks leave it a core: `jobs` workers plus the
+            // audio thread on a box with `jobs` cores oversubscribes by one and both sides lose
+            let render_jobs = o.jobs.saturating_sub(1).max(1);
+            render::render_all(&fb, r, o.chunk_frames, o.retries, None, render_jobs, &backend, ev)?;
             ev.stage(Stage::Render, Status::Done);
             Ok(())
         })();
