@@ -52,39 +52,11 @@ impl FrameBuilder {
     }
 
     fn write_svg(&self, s: &mut String, f: usize) {
+        // experiment: a bare frame, nothing drawn, to measure the fixed per-frame cost of the rasteriser
         let p = &self.plan;
         let (w, h) = (p.width, p.height);
-        let t = f as f64 / p.fps as f64;
         self.write_defs(s, w, h);
-        // shot plate, zoomed around the centre (the shot is picked by frame index, the way `plate` cut it)
-        let sh = p.shot_of_frame(f);
-        let k = clamp((t - sh.t0) / (sh.t1 - sh.t0));
-        let z = lerp(sh.z0, sh.z1, k);
-        let (zw, zh) = (w * z, h * z);
-        let _ = write!(s, r#"<image href="{}" x="{:.2}" y="{:.2}" width="{zw:.2}" height="{zh:.2}" preserveAspectRatio="none"/>"#, Plan::bg_name(f), (w - zw) / 2.0, (h - zh) / 2.0);
-        if p.look.vignette > 0.0 {
-            let _ = write!(s, r#"<rect width="{w}" height="{h}" fill="url(#vig)" opacity="{}"/>"#, op(p.look.vignette));
-        }
-        for (i, o) in p.overlays.iter().enumerate() {
-            let first = p.fi(o.t0);
-            if f < first || f >= p.fi(o.t1) {
-                continue;
-            }
-            let kf = f - first;
-            let [_, _, cw, ch] = o.crop_box.expect("overlay crop measured by `plate`");
-            let oh = o.w * ch as f64 / cw as f64;
-            let _ = write!(s, r#"<image href="{}" x="{:.1}" y="{:.1}" width="{:.1}" height="{oh:.1}" preserveAspectRatio="none"/>"#, Plan::ov_name(i, kf), o.x, o.y, o.w);
-        }
-        if let (Some(font), Some(c)) = (&self.font, p.caption_at(t)) {
-            self.caption(s, font, t - c.t0, &c.text);
-        }
-        let fd = p.look.flash_dur.max(1e-3);
-        for &ft in &p.flashes {
-            let u = t - ft;
-            if (0.0..fd).contains(&u) {
-                let _ = write!(s, r#"<rect width="{w}" height="{h}" fill="white" opacity="{}"/>"#, op(p.look.flash_opacity * (1.0 - u / fd)));
-            }
-        }
+        let _ = write!(s, r#"<rect width="{w}" height="{h}" fill="black"/>"#);
     }
 
     /// The frame body (inside the root `<svg>`), in design pixels.
