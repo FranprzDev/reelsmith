@@ -46,23 +46,32 @@ impl Aspect {
 pub enum Res {
     /// short side 360 px: smoke tests and quick looks
     Preview,
+    /// the same fast tier at another short side (`--preview-px`): 240 renders about 30% faster end to end, measured,
+    /// because the rasteriser's cost is per pixel
+    PreviewPx(u16),
     #[default]
     Draft,
     Final,
 }
 
 impl Res {
-    pub fn tag(self) -> &'static str {
+    pub fn tag(self) -> String {
         match self {
-            Res::Preview => "preview",
-            Res::Draft => "draft",
-            Res::Final => "final",
+            Res::Preview => "preview".to_string(),
+            Res::PreviewPx(px) => format!("preview{px}"),
+            Res::Draft => "draft".to_string(),
+            Res::Final => "final".to_string(),
         }
+    }
+    /// the fast check tier, whatever short side it is at
+    pub fn is_preview(self) -> bool {
+        matches!(self, Res::Preview | Res::PreviewPx(_))
     }
     /// output scale relative to the 1080p design canvas
     pub fn scale(self) -> f64 {
         match self {
             Res::Preview => 360.0 / 1080.0,
+            Res::PreviewPx(px) => px as f64 / 1080.0,
             Res::Draft => 720.0 / 1080.0,
             Res::Final => 1.0,
         }

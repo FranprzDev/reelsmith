@@ -156,7 +156,7 @@ impl Encoder {
     pub fn args(self, r: Res, w: u32, h: u32, fps: usize) -> Vec<String> {
         let mut a: Vec<String> = vec!["-c:v".into(), self.ffmpeg_name().into()];
         let tier = |preview: &'static str, draft: &'static str, fin: &'static str| match r {
-            Res::Preview => preview,
+            Res::Preview | Res::PreviewPx(_) => preview,
             Res::Draft => draft,
             Res::Final => fin,
         };
