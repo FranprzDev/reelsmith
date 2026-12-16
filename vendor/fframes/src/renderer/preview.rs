@@ -475,9 +475,14 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
         renderer: &mut dyn FrameRenderer,
     ) -> FFramesRendererResult<RgbaFrame> {
         self.configure_renderer_cache(renderer);
+        let clock = std::time::Instant::now();
         let tree = self.convert_frame(frame, renderer.fast_shapes())?;
+        crate::renderer::cpu::PARSE_NS.fetch_add(clock.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        let clock = std::time::Instant::now();
         let (width, height) = self.size();
-        renderer.render_tree(&tree, TVideo::BACKGROUND_COLOR, width, height)
+        let out = renderer.render_tree(&tree, TVideo::BACKGROUND_COLOR, width, height);
+        crate::renderer::cpu::RASTER_NS.fetch_add(clock.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        out
     }
 
     fn configure_renderer_cache(&mut self, renderer: &dyn FrameRenderer) {
