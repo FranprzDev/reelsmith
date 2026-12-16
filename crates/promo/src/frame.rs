@@ -75,9 +75,7 @@ impl FrameBuilder {
             let oh = o.w * ch as f64 / cw as f64;
             let _ = write!(s, r#"<image href="{}" x="{:.1}" y="{:.1}" width="{:.1}" height="{oh:.1}" preserveAspectRatio="none"/>"#, Plan::ov_name(i, kf), o.x, o.y, o.w);
         }
-        if let (Some(font), Some(c)) = (&self.font, p.caption_at(t)) {
-            self.caption(s, font, t - c.t0, &c.text);
-        }
+        // experiment: caption dropped
         let fd = p.look.flash_dur.max(1e-3);
         for &ft in &p.flashes {
             let u = t - ft;
