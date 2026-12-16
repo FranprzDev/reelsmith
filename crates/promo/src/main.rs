@@ -12,7 +12,7 @@
 //! promo srt    CONFIG              write the captions as an SRT sidecar
 //! promo qa     CONFIG [VIDEO]
 //!
-//! flags: --preview (360p) | --final (1080p) | default 720p draft
+//! flags: --preview (360p) | --preview-px N (the same fast tier at another short side) | --final (1080p) | default 720p draft
 //!        --captions on|off  --clips DIR  --motion DIR  --out FILE  --out-dir DIR  --build-dir DIR
 //!        --encoder auto|nvenc|amf|qsv|vaapi|videotoolbox|x264 (auto)
 //!        --chunk-frames N (60)  --retries N (3)  --jobs N (cores)  --no-qa  --json (NDJSON progress + result on stdout)
@@ -53,6 +53,7 @@ fn parse(args: &[String]) -> Result<Opts, ConfigError> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--preview" => o.res = Res::Preview,
+            "--preview-px" => o.res = Res::PreviewPx(num(&val(&mut it, a)?, a)?.clamp(64, 1080) as u16),
             "--final" => o.res = Res::Final,
             "--draft" => o.res = Res::Draft,
             "--json" => o.json = true,

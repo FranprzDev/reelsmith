@@ -192,7 +192,7 @@ pub fn build(cfg: &Path, o: &BuildOptions, ev: &Events) -> Result<BuildOutcome> 
         Ok(entry) => crate::telemetry::record(&entry, ev),
         Err(e) => ev.log(&format!("warning: the render ledger could not be written: {e:#}")),
     }
-    if r == Res::Preview && res.ok {
+    if r.is_preview() && res.ok {
         if let Err(e) = crate::preview_gate::record(&p, &res) {
             ev.log(&format!("warning: the preview proof could not be written: {e:#}"));
         }

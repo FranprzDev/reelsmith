@@ -85,7 +85,7 @@ fn read(path: &Path) -> Option<PreviewProof> {
 }
 
 pub fn check(p: &Plan, r: Res) -> Result<()> {
-    if r == Res::Preview {
+    if r.is_preview() {
         return Ok(());
     }
     let fp = fingerprint(p)?;
