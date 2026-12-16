@@ -30,6 +30,12 @@ pub const PLAN_ENV: &str = "PROMO_PLAN";
 pub const MEDIA_ENV: &str = "PROMO_MEDIA";
 /// write every frame's SVG into this folder (debugging)
 pub const DUMP_ENV: &str = "PROMO_DUMP_SVG";
+/// the child writes where its frame time went into this file
+const TIMING_ENV: &str = "PROMO_FRAME_TIMING";
+
+/// nanoseconds spent building frame documents in this process; the chunk renderer is one process per chunk, so this
+/// only ever holds that chunk's total and needs no synchronisation beyond an atomic add
+static DOC_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 struct PromoVideo<const W: usize, const H: usize> {
     fb: FrameBuilder,
@@ -51,7 +57,9 @@ impl<const W: usize, const H: usize> Video for PromoVideo<W, H> {
     }
 
     fn render_frame<'a>(&'a self, frame: Frame, _ctx: &FFramesContext<'a, '_>) -> Svgr<'a> {
+        let built = std::time::Instant::now();
         let doc = self.fb.document(frame.global_index);
+        DOC_NS.fetch_add(built.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         if let Some(d) = std::env::var_os(DUMP_ENV) {
             let _ = std::fs::write(Path::new(&d).join(format!("f{:05}.svg", frame.global_index)), &doc);
         }
@@ -67,10 +75,18 @@ fn stream_frames<'m, const W: usize, const H: usize>(fb: FrameBuilder, mp: &'m d
     let mut previewer = Previewer::new(&video, &options)?;
     let mut renderer = CpuFrameRenderer::default();
     let mut stdout = std::io::stdout().lock();
+    let clock = std::time::Instant::now();
     for frame in request.start..request.end {
         stdout.write_all(&previewer.render(frame, &mut renderer)?.pixels)?;
     }
     stdout.flush()?;
+    if let Some(path) = std::env::var_os(TIMING_ENV) {
+        // frames, whole-frame time and the part of it spent building the SVG: the rest is fframes' parse and raster
+        let frames = request.end - request.start;
+        let total_ns = clock.elapsed().as_nanos() as u64;
+        let doc_ns = DOC_NS.load(std::sync::atomic::Ordering::Relaxed);
+        let _ = std::fs::write(path, format!("{{\"frames\":{frames},\"total_ns\":{total_ns},\"doc_ns\":{doc_ns}}}"));
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -163,6 +179,8 @@ pub fn render_chunk(fb: &FrameBuilder, r: Res, k: usize, (a, b): (usize, usize),
     if fb.font.is_some() {
         std::fs::copy(&p.font, media.join(p.font.file_name().unwrap()))?;
     }
+    let timing = work.join(format!("part_{k:03}.timing.json"));
+    let _ = std::fs::remove_file(&timing);
     let tmp = work.join(format!("part_{k:03}.tmp.{PART_EXT}"));
     let log = work.join(format!("part_{k:03}.log"));
     let mut last = String::new();
@@ -173,6 +191,7 @@ pub fn render_chunk(fb: &FrameBuilder, r: Res, k: usize, (a, b): (usize, usize),
             .env(PLAN_ENV, p.plan_json())
             .env(MEDIA_ENV, &media)
             .env(CHUNK_ENV, serde_json::to_string(&ChunkRequest { start: a, end: b, resolution: r })?)
+            .env(TIMING_ENV, &timing)
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&log)?)
             .spawn()?;
@@ -226,6 +245,35 @@ pub fn render_chunk(fb: &FrameBuilder, r: Res, k: usize, (a, b): (usize, usize),
 }
 
 /// Every chunk (or only `only`), `jobs` fframes processes at a time. Returns the parts in order.
+/// per-frame milliseconds spent building the SVG and everything else (fframes' parse, raster and composite), summed
+/// over the chunks' own reports: this is where a render's time goes, before anything is changed
+pub fn report_frame_timings(p: &Plan, r: Res, ev: &Events) {
+    let work = chunks_dir(p, r);
+    let (mut frames, mut total_ns, mut doc_ns) = (0u64, 0u64, 0u64);
+    let entries = match std::fs::read_dir(&work) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.ends_with(".timing.json") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        frames += v["frames"].as_u64().unwrap_or(0);
+        total_ns += v["total_ns"].as_u64().unwrap_or(0);
+        doc_ns += v["doc_ns"].as_u64().unwrap_or(0);
+    }
+    if frames == 0 {
+        return;
+    }
+    // seconds of frame work summed over the chunks (CPU, not wall: chunks run in parallel)
+    ev.timing("render.svg", doc_ns as f64 / 1e9);
+    ev.timing("render.raster", total_ns.saturating_sub(doc_ns) as f64 / 1e9);
+}
+
 pub fn render_all(fb: &FrameBuilder, r: Res, chunk_frames: usize, retries: usize, only: Option<usize>, jobs: usize, backend: &Backend, ev: &Events) -> Result<Vec<PathBuf>> {
     let rs = ranges(&fb.plan, chunk_frames);
     let todo: Vec<usize> = (0..rs.len()).filter(|k| only.is_none_or(|o| o == *k)).collect();
@@ -248,6 +296,7 @@ pub fn render_all(fb: &FrameBuilder, r: Res, chunk_frames: usize, retries: usize
             }
         }
     }
+    report_frame_timings(&fb.plan, r, ev);
     Ok(parts)
 }
 
