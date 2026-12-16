@@ -188,7 +188,7 @@ fn interp_fir(up: usize) -> Vec<f64> {
 
 /// Fills `out` from its own indices, spreading the work over a few workers. Every element is computed from its index
 /// alone, so the samples do not depend on the number of workers or on where the range is split.
-fn par_fill<F>(out: &mut [f64], f: F)
+pub(crate) fn par_fill<F>(out: &mut [f64], f: F)
 where
     F: Fn(usize, &mut [f64]) + Sync,
 {
