@@ -85,7 +85,9 @@ fn stream_frames<'m, const W: usize, const H: usize>(fb: FrameBuilder, mp: &'m d
         let frames = request.end - request.start;
         let total_ns = clock.elapsed().as_nanos() as u64;
         let doc_ns = DOC_NS.load(std::sync::atomic::Ordering::Relaxed);
-        let _ = std::fs::write(path, format!("{{\"frames\":{frames},\"total_ns\":{total_ns},\"doc_ns\":{doc_ns}}}"));
+        let parse_ns = fframes::PARSE_NS.load(std::sync::atomic::Ordering::Relaxed);
+        let raster_ns = fframes::RASTER_NS.load(std::sync::atomic::Ordering::Relaxed);
+        let _ = std::fs::write(path, format!("{{\"frames\":{frames},\"total_ns\":{total_ns},\"doc_ns\":{doc_ns},\"parse_ns\":{parse_ns},\"raster_ns\":{raster_ns}}}"));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -249,7 +251,7 @@ pub fn render_chunk(fb: &FrameBuilder, r: Res, k: usize, (a, b): (usize, usize),
 /// over the chunks' own reports: this is where a render's time goes, before anything is changed
 pub fn report_frame_timings(p: &Plan, r: Res, ev: &Events) {
     let work = chunks_dir(p, r);
-    let (mut frames, mut total_ns, mut doc_ns) = (0u64, 0u64, 0u64);
+    let (mut frames, mut total_ns, mut doc_ns, mut parse_ns, mut raster_ns) = (0u64, 0u64, 0u64, 0u64, 0u64);
     let entries = match std::fs::read_dir(&work) {
         Ok(e) => e,
         Err(_) => return,
@@ -265,6 +267,8 @@ pub fn report_frame_timings(p: &Plan, r: Res, ev: &Events) {
         frames += v["frames"].as_u64().unwrap_or(0);
         total_ns += v["total_ns"].as_u64().unwrap_or(0);
         doc_ns += v["doc_ns"].as_u64().unwrap_or(0);
+        parse_ns += v["parse_ns"].as_u64().unwrap_or(0);
+        raster_ns += v["raster_ns"].as_u64().unwrap_or(0);
     }
     if frames == 0 {
         return;
@@ -272,6 +276,8 @@ pub fn report_frame_timings(p: &Plan, r: Res, ev: &Events) {
     // seconds of frame work summed over the chunks (CPU, not wall: chunks run in parallel)
     ev.timing("render.svg", doc_ns as f64 / 1e9);
     ev.timing("render.raster", total_ns.saturating_sub(doc_ns) as f64 / 1e9);
+    ev.timing("render.parse", parse_ns as f64 / 1e9);
+    ev.timing("render.pixels", raster_ns as f64 / 1e9);
 }
 
 pub fn render_all(fb: &FrameBuilder, r: Res, chunk_frames: usize, retries: usize, only: Option<usize>, jobs: usize, backend: &Backend, ev: &Events) -> Result<Vec<PathBuf>> {

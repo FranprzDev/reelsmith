@@ -741,8 +741,6 @@ dependencies = [
 [[package]]
 name = "fframes"
 version = "1.2.1-rc.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6211e88964a997575884dabd715055dd6e0eecc2d3887e536e62ca1bd69e8339"
 dependencies = [
  "clap",
  "colored",
