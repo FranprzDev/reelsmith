@@ -89,7 +89,13 @@ pub fn run(p: &Plan, r: Res, video: &Path) -> Result<QaSummary> {
     rep.put("loudness_mp4", serde_json::to_value(&l)?);
     // ---- picture (black frames + contact sheet share one decode of the video)
     let sheet = dir.join("contact.png");
-    let blacks = media::black_frames_and_contact_sheet(video, p.qa.black_min_dur, p.qa.black_pix_th, &sheet, dur.max(frame), 6, 4, 180)?;
+    let blacks = media::black_frames(video, p.qa.black_min_dur, p.qa.black_pix_th)?;
+    // one row per shot, even cells: the sheet is the picture someone who did not run the render reads
+    let windows: Vec<(f64, f64)> = p.shots.iter().map(|s| (s.t0, s.t1)).collect();
+    let sheet_w = 6;
+    if windows.is_empty() || media::contact_sheet_by_shot(video, &sheet, &windows, sheet_w, 180).is_err() {
+        media::contact_sheet(video, &sheet, dur.max(frame), 6, 4, 180)?;
+    }
     rep.check("black frames", blacks.is_empty(), &if blacks.is_empty() { "none".into() } else { format!("{blacks:?}") });
     // ---- motion: a shot whose source picture never changes is a photo, not a promo shot. Measured on the
     // shot's source window (median YDIF over 15 fps samples at 160 px), so the renderer's default push-in

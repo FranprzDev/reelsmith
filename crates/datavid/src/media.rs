@@ -106,6 +106,50 @@ pub fn black_frames_and_contact_sheet(file: &Path, min_dur: f64, pix_th: f64, sh
     Ok(parse_black_stretches(&log))
 }
 
+/// A contact sheet with one row per shot: `cols` frames spread inside each shot, every cell the same size, the rows
+/// stacked in order. A sheet of even cells is what someone who did not run the render reads, so a row that belongs to
+/// a shot stays a row. With no shots it falls back to the even spread over the whole video.
+pub fn contact_sheet_by_shot(file: &Path, out: &Path, shots: &[(f64, f64)], cols: usize, cell_w: u32) -> Result<()> {
+    let cols = cols.max(1);
+    let dir = out.with_extension("cells");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let mut rows: Vec<PathBuf> = Vec::new();
+    for (i, (t0, t1)) in shots.iter().enumerate() {
+        let span = (t1 - t0).max(1e-3);
+        let requests: Vec<(f64, PathBuf)> = (0..cols)
+            .map(|k| (t0 + span * (k as f64 + 0.5) / cols as f64, dir.join(format!("r{i:02}_c{k:02}.png"))))
+            .collect();
+        frames_at(file, &requests, cell_w)?;
+        let row = dir.join(format!("row{i:02}.png"));
+        let mut args: Vec<String> = Vec::new();
+        for (_, path) in &requests {
+            args.extend(["-i".into(), path.display().to_string()]);
+        }
+        let inputs: String = (0..cols).map(|k| format!("[{k}:v]")).collect();
+        args.extend(["-filter_complex".into(), format!("{inputs}hstack=inputs={cols}"), "-frames:v".into(), "1".into(), "-update".into(), "1".into(), row.display().to_string()]);
+        ffmpeg(&args, "a contact-sheet row")?;
+        rows.push(row);
+    }
+    if rows.is_empty() {
+        let _ = std::fs::remove_dir_all(&dir);
+        bail!("no shots to build a contact sheet from");
+    }
+    if rows.len() == 1 {
+        std::fs::copy(&rows[0], out).context("copying the single contact-sheet row")?;
+    } else {
+        let mut args: Vec<String> = Vec::new();
+        for row in &rows {
+            args.extend(["-i".into(), row.display().to_string()]);
+        }
+        let inputs: String = (0..rows.len()).map(|k| format!("[{k}:v]")).collect();
+        args.extend(["-filter_complex".into(), format!("{inputs}vstack=inputs={}", rows.len()), "-frames:v".into(), "1".into(), "-update".into(), "1".into(), out.display().to_string()]);
+        ffmpeg(&args, "the contact sheet")?;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 /// A `cols`×`rows` contact sheet spread evenly over `seconds`, each cell `cell_w` px wide.
 pub fn contact_sheet(file: &Path, out: &Path, seconds: f64, cols: usize, rows: usize, cell_w: u32) -> Result<()> {
     let cells = (cols * rows) as f64;
