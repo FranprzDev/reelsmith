@@ -164,6 +164,19 @@ Any other MCP client: run `reelsmith` with no arguments; it speaks JSON-RPC over
 `render` answers within `wait_seconds` (default 45 s, under every host's default timeout). A longer render returns a
 `job_id`; the host then calls `get_status` until the job is done. See [DEMO.md](DEMO.md) for a 3-minute walkthrough.
 
+## Run the whole method in one command
+
+[`examples/research-demo/`](examples/research-demo/) drives the binary over MCP exactly like a host does: sample
+clips, `list_clips`, `create_project`, `write_brief`, a 360p preview and its QA, with no hand-made assets, in about 40
+seconds on a 2-vCPU machine:
+
+```bash
+python3 examples/research-demo/run.py
+```
+
+A draft or final render refuses to run until a preview of the same config and inputs exists, so a cut cannot reach a
+reviewer without having been seen small first; every render carries its own QA numbers.
+
 ## Try it without footage
 
 Ask your host: *"Use reelsmith to make sample clips in C:\reelsmith-demo\media, then make a 9:16 promo from them and

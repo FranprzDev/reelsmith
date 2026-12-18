@@ -16,3 +16,6 @@ media/
 clips/
 motion/
 !examples/**/brief.toml
+
+# the demo's scratch folder
+examples/research-demo/work/
