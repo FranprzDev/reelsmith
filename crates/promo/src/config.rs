@@ -716,6 +716,20 @@ pub struct QaCfg {
     /// counts as a still photo (a frozen frame reads ~0.001, the calmest real clip ~0.9); 0 disables
     #[serde(default = "d_min_motion")]
     pub min_motion: f64,
+    /// mean luma difference (ffmpeg YDIF, 0-255) below which a sampled instant counts as a still picture; a run of
+    /// them lasting `dead_min_dur` is a dead passage. The calmest live frame of the sample ad reads ~1.2, a frozen
+    /// frame ~0.0002. 0 disables the report.
+    #[serde(default = "d_dead_th")]
+    pub dead_threshold: f64,
+    /// how long a still stretch has to last, in seconds, before it is reported as a dead passage
+    #[serde(default = "d_dead_dur")]
+    pub dead_min_dur: f64,
+}
+fn d_dead_th() -> f64 {
+    0.5
+}
+fn d_dead_dur() -> f64 {
+    0.5
 }
 fn d_min_text() -> f64 {
     48.0
