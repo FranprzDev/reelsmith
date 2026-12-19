@@ -225,6 +225,54 @@ pub fn frame_motion(file: &Path, start: f64, dur: Option<f64>) -> Result<Vec<(f6
     Ok(parse_ydif(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Picture change over a delivered file, sampled `hz` times a second: `(t, YDIF)` where YDIF is ffmpeg's mean luma
+/// difference against the previous sample, 0-255. A frozen picture reads ~0.0002, the calmest frame of a moving
+/// clip ~1.2, a cut or a flash in the tens. This reads the render, not a source clip, so it says where the cut the
+/// viewer sees stands still.
+pub fn pace_profile(file: &Path, hz: f64) -> Result<Vec<(f64, f64)>> {
+    let args: Vec<String> = [
+        "-hide_banner".into(),
+        "-nostats".into(),
+        "-i".into(),
+        file.display().to_string(),
+        "-vf".into(),
+        format!("fps={hz:.3},scale=160:-2,signalstats,metadata=print:file=-"),
+        "-an".into(),
+        "-f".into(),
+        "null".into(),
+        "-".into(),
+    ]
+    .to_vec();
+    let out = Command::new("ffmpeg").args(&args).output().context("running ffmpeg signalstats over the render")?;
+    anyhow::ensure!(out.status.success(), "ffmpeg signalstats failed for {}: {}", file.display(), String::from_utf8_lossy(&out.stderr));
+    Ok(parse_ydif(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Stretches `(start, end)` of the profile whose samples all sit under `threshold` and that last at least `min_dur`
+/// seconds. The end is the last still sample, so a 2 s freeze reads as roughly `(start, start + 2)`.
+pub fn dead_stretches(profile: &[(f64, f64)], threshold: f64, min_dur: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut run: Option<(f64, f64)> = None;
+    for &(t, v) in profile {
+        if v < threshold {
+            run = Some(match run {
+                Some((s, _)) => (s, t),
+                None => (t, t),
+            });
+        } else if let Some((s, e)) = run.take() {
+            if e - s >= min_dur {
+                out.push((s, e));
+            }
+        }
+    }
+    if let Some((s, e)) = run {
+        if e - s >= min_dur {
+            out.push((s, e));
+        }
+    }
+    out
+}
+
 /// Parse `metadata=print` output: a `... pts_time:1.234` line followed by `lavfi.signalstats.YDIF=5.678`.
 /// Kept separate from the ffmpeg call so the parsing is unit-testable.
 fn parse_ydif(log: &str) -> Vec<(f64, f64)> {
@@ -245,6 +293,14 @@ fn parse_ydif(log: &str) -> Vec<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dead_stretches_keeps_runs_that_last() {
+        let p = vec![(0.0, 3.0), (0.1, 2.0), (0.2, 0.1), (0.3, 0.2), (0.4, 0.1), (0.5, 0.05), (0.6, 2.5), (0.7, 0.0), (0.8, 0.0)];
+        // the 0.2-0.5 s run is long enough at 0.3 s, the 0.7-0.8 s one is not
+        assert_eq!(dead_stretches(&p, 0.5, 0.3), vec![(0.2, 0.5)]);
+        assert!(dead_stretches(&p, 0.5, 0.5).is_empty());
+    }
 
     #[test]
     fn ydif_parsing_pairs_timestamps_with_values() {

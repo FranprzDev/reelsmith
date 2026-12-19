@@ -97,6 +97,39 @@ pub fn run(p: &Plan, r: Res, video: &Path) -> Result<QaSummary> {
         media::contact_sheet(video, &sheet, dur.max(frame), 6, 4, 180)?;
     }
     rep.check("black frames", blacks.is_empty(), &if blacks.is_empty() { "none".into() } else { format!("{blacks:?}") });
+    // ---- pace: where the delivered picture stands still. This reports instead of failing, because a hold on a logo
+    // or a long calm shot is a directing choice; what it catches is a stretch nobody meant to be still.
+    if p.qa.dead_threshold > 0.0 {
+        let profile = media::pace_profile(video, 10.0)?;
+        let dead = media::dead_stretches(&profile, p.qa.dead_threshold, p.qa.dead_min_dur);
+        let mut vals: Vec<f64> = profile.iter().skip(1).map(|(_, v)| *v).collect();
+        let calmest = vals.iter().cloned().fold(f64::INFINITY, f64::min);
+        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median = if vals.is_empty() { 0.0 } else { vals[vals.len() / 2] };
+        let where_ = if dead.is_empty() {
+            "none".to_string()
+        } else {
+            dead.iter().map(|(s, e)| format!("{s:.2}-{e:.2} s")).collect::<Vec<_>>().join(", ")
+        };
+        rep.section(
+            "Pace",
+            &format!(
+                "- {} still passage(s) under {:.2} lasting {:.2} s or more: {where_}\n- calmest sample {calmest:.4}, median picture change {median:.2} (10 samples a second, YDIF 0-255)",
+                dead.len(),
+                p.qa.dead_threshold,
+                p.qa.dead_min_dur
+            ),
+        );
+        rep.put("pace", json!({
+            "samples": profile.len(),
+            "hz": 10.0,
+            "threshold": p.qa.dead_threshold,
+            "min_dur_s": p.qa.dead_min_dur,
+            "calmest": calmest,
+            "median": median,
+            "dead": dead.iter().map(|(s, e)| json!({"start": s, "end": e})).collect::<Vec<_>>(),
+        }));
+    }
     // ---- motion: a shot whose source picture never changes is a photo, not a promo shot. Measured on the
     // shot's source window (median YDIF over 15 fps samples at 160 px), so the renderer's default push-in
     // can't mask it and cut-flash frames can't hide it: a frozen frame reads ~0.0005, real clips ~1+.
