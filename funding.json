@@ -1,0 +1,63 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "Francisco Miguel Perez",
+    "email": "franciscoperezdeveloper@gmail.com",
+    "description": "Solo developer in Tucuman, Argentina, and final-year Information Systems Engineering student. I build local-first open source tools, mostly MCP servers that let an AI agent do one job on your own machine instead of on someone else's server.",
+    "webpageUrl": {
+      "url": "https://github.com/FranprzDev"
+    }
+  },
+  "projects": [
+    {
+      "guid": "reelsmith",
+      "name": "Reelsmith",
+      "description": "An MCP server that turns a folder of gameplay clips into short-form promo videos for Reels, TikTok and Shorts, rendered locally. The agent picks the clips, writes the timeline, adds captions and diagrams, and the server renders the video with ffmpeg. No cloud, no upload, no subscription. Written in Rust; v0.4.2 shipped on 16 December 2026 with binaries for macOS, Linux and Windows.",
+      "webpageUrl": {
+        "url": "https://github.com/FranprzDev/reelsmith"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/FranprzDev/reelsmith"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "artificial-intelligence",
+        "developer-tools",
+        "graphics",
+        "productivity",
+        "gaming",
+        "software-engineering",
+        "privacy"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/FranprzDev",
+        "description": "GitHub Sponsors, one-time or monthly."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "reelsmith-maintenance",
+        "status": "active",
+        "name": "Reelsmith maintenance and release work",
+        "description": "One year of part-time maintenance on Reelsmith: automating the release pipeline and adding the check that tells an installed copy a newer version exists, writing the install and MCP tools documentation, and golden-file regression tests so a release cannot silently change a rendered video. The work is done by the project's only maintainer; the project has no company behind it and no other funding today.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "github-sponsors"
+        ]
+      }
+    ]
+  }
+}
