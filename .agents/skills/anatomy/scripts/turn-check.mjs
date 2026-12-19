@@ -94,7 +94,19 @@ async function browser(target, { width, height, scale, throttle, noWebgl }) {
   if (throttle > 1) await send("Emulation.setCPUThrottlingRate", { rate: throttle });
   const url = /^https?:|^file:/.test(target) ? target : pathToFileURL(resolve(target)).href;
   await send("Page.navigate", { url });
-  await new Promise((done) => setTimeout(done, 1500));
+  // The page builds its scene from a script, so a fixed sleep races the machine: a cold CI runner read the scene
+  // before `window.__isoVerify` existed and reported "this page has no window.__isoVerify", failing a page that is
+  // fine. Wait for the page itself, with a ceiling so a page that really lacks a hook still gets reported.
+  const until = async (expression, ms) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      if (await evaluate(expression)) return true;
+      if (Date.now() > deadline) return false;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+  await until(`document.readyState === "complete" && Boolean(window.__isoTurn)`, 20000);
+  if (process.argv.includes("--order")) await until(`Boolean(window.__isoVerify)`, 5000);
   const close = () => {
     socket.close();
     chrome.kill("SIGKILL");
